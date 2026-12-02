@@ -54,7 +54,10 @@ internal static class ArchiveVolumeWriter
             if (staged.Count == 0)
                 throw new IOException("The archive is empty and cannot be split into volumes.");
 
-            var destinations = staged.Select((_, i) => archivePath + "." + (i + 1).ToString("D3", System.Globalization.CultureInfo.InvariantCulture)).ToList();
+            // If the archive fits in one volume, keep the ordinary .7z filename rather than creating a misleading .001.
+            var destinations = staged.Count == 1
+                ? new List<string> { archivePath }
+                : staged.Select((_, i) => archivePath + "." + (i + 1).ToString("D3", System.Globalization.CultureInfo.InvariantCulture)).ToList();
             var collision = File.Exists(archivePath) || Directory.Exists(archivePath)
                 ? archivePath
                 : destinations.FirstOrDefault(p => File.Exists(p) || Directory.Exists(p));
