@@ -375,7 +375,7 @@ private:
 };
 
 
-class PropertyHandler final : public IPropertyStore, public IInitializeWithStream, public IInitializeWithFile, private InitStream {
+class PropertyHandler final : public IPropertyStore, public IPropertyStoreCapabilities, public IInitializeWithStream, public IInitializeWithFile, private InitStream {
 public:
     PropertyHandler() { ++g_objects; }
     ~PropertyHandler() { --g_objects; }
@@ -454,6 +454,9 @@ public:
     }
     HRESULT STDMETHODCALLTYPE Commit() override {
         return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE IsPropertyWritable(REFPROPERTYKEY) override {
+        return S_FALSE;
     }
 
 private:
