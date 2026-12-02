@@ -36,6 +36,9 @@ public static class ArchiveService
         if (tooMany)
             warnings.Add(new ArchiveWarning("too-many-entries", $"This archive holds more than {limits.MaxEntries:N0} entries. Only the first {limits.MaxEntries:N0} are shown, and extracting it will stop at that limit."));
 
+        if (format == ArchiveFormat.Ace)
+            warnings.Add(new ArchiveWarning("legacy-ace", "ACE is a legacy archive format. Extract only archives from sources you trust; Arca still applies path and extraction-size safety checks."));
+
         var unsafeEntries = entries.Where(e => e.UnsafeReason is not null).ToList();
         if (unsafeEntries.Count > 0)
             warnings.Add(new ArchiveWarning("unsafe-path",
