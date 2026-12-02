@@ -269,6 +269,6 @@ internal static class IsoArchiveService
         return result;
     }
 
-    private static string ToDiscPath(string path) => path.Replace('/', '\');
+    private static string ToDiscPath(string path) => path.Replace('/', (char)92);
 
 }
