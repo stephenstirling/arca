@@ -45,6 +45,8 @@
         <desktop4:Extension Category="windows.fileExplorerContextMenus">
           <desktop4:FileExplorerContextMenus>
             <desktop5:ItemType Type=".zip"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".zipx"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".ace"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
             <desktop5:ItemType Type=".7z"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
             <desktop5:ItemType Type=".rar"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
             <desktop5:ItemType Type=".tar"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
@@ -63,6 +65,8 @@
           <uap3:FileTypeAssociation Name="arcaarchives">
             <uap:SupportedFileTypes>
               <uap:FileType>.zip</uap:FileType>
+              <uap:FileType>.zipx</uap:FileType>
+              <uap:FileType>.ace</uap:FileType>
               <uap:FileType>.7z</uap:FileType>
               <uap:FileType>.rar</uap:FileType>
               <uap:FileType>.tar</uap:FileType>
