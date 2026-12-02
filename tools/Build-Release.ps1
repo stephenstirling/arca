@@ -41,7 +41,7 @@ if ($LASTEXITCODE -ne 0) { throw "Building ArcaShell.dll failed ($LASTEXITCODE)"
 if (-not (Test-Path (Join-Path $stage "ArcaShell.dll"))) { throw "ArcaShell.dll was not built into the release." }
 
 # Debug symbols are not needed to run Arca.
-Get-ChildItem $stage -File | Where-Object Extension -in '.pdb', '.lib', '.exp', '.ilk' | Remove-Item
+Get-ChildItem $stage -File -Recurse | Where-Object Extension -in '.pdb', '.lib', '.exp', '.ilk' | Remove-Item
 
 $ours = @(Get-ChildItem $stage -File | Where-Object { $_.Name -like 'Arca*.exe' -or $_.Name -like 'Arca*.dll' })
 if (-not ($ours | Where-Object Name -eq 'Arca.exe')) { throw 'Arca.exe was not published.' }
