@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap10 com desktop4 desktop5 rescap">
+  <Identity Name="StephenStirling.Arca" Publisher="CN=Arca, O=Stephen Stirling" Version="0.1.0.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>Arca</DisplayName>
+    <PublisherDisplayName>Stephen Stirling</PublisherDisplayName>
+    <Logo>Assets\Arca.png</Logo>
+    <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+  <Applications>
+    <Application Id="Arca" Executable="Arca.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+      <uap:VisualElements DisplayName="Arca" Description="Archive manager for Windows" BackgroundColor="transparent"
+                          Square150x150Logo="Assets\Arca.png" Square44x44Logo="Assets\Arca.png" />
+      <Extensions>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:SurrogateServer AppId="{71F39F30-2A4B-4B8C-916E-7C3B4A881100}" DisplayName="Arca Explorer commands">
+              <com:Class Id="71F39F31-2A4B-4B8C-916E-7C3B4A881101" Path="ArcaShell.dll" ThreadingModel="STA" />
+              <com:Class Id="71F39F32-2A4B-4B8C-916E-7C3B4A881102" Path="ArcaShell.dll" ThreadingModel="STA" />
+              <com:Class Id="71F39F33-2A4B-4B8C-916E-7C3B4A881103" Path="ArcaShell.dll" ThreadingModel="STA" />
+              <com:Class Id="71F39F34-2A4B-4B8C-916E-7C3B4A881104" Path="ArcaShell.dll" ThreadingModel="STA" />
+              <com:Class Id="71F39F35-2A4B-4B8C-916E-7C3B4A881105" Path="ArcaShell.dll" ThreadingModel="STA" />
+            </com:SurrogateServer>
+          </com:ComServer>
+        </com:Extension>
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop5:ItemType Type=".zip"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".7z"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".rar"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".tar"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".gz"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".tgz"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".bz2"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".tbz"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".tbz2"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".xz"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".txz"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type="*"><desktop5:Verb Id="ArcaCreateArchive" Clsid="71F39F35-2A4B-4B8C-916E-7C3B4A881105" /></desktop5:ItemType>
+            <desktop5:ItemType Type="Directory"><desktop5:Verb Id="ArcaCreateArchive" Clsid="71F39F35-2A4B-4B8C-916E-7C3B4A881105" /></desktop5:ItemType>
+            <desktop5:ItemType Type="Directory\Background"><desktop5:Verb Id="ArcaCreateArchive" Clsid="71F39F35-2A4B-4B8C-916E-7C3B4A881105" /></desktop5:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+  </Capabilities>
+</Package>
