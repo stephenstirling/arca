@@ -398,7 +398,9 @@ public sealed partial class MainWindow : Window
             MinWidth = 170,
         };
         var volumeSizeBox = new TextBox { Header = "Split into volumes (MB)", PlaceholderText = "Leave blank for one file", Width = 190, IsEnabled = false };
-        var volumeHint = new TextBlock { Text = "7Z parts use .001, .002…; RAR parts use .part1.rar, .part2.rar….", TextWrapping = TextWrapping.Wrap, Opacity = 0.75 };
+        var volumeHint = new TextBlock { Text = "Available for 7Z. Parts are saved as .001, .002, and so on.", TextWrapping = TextWrapping.Wrap, Opacity = 0.75 };
+        var rarSolidBox = new CheckBox { Content = "Solid RAR archive", IsChecked = true, IsEnabled = false };
+        var rarRecoveryBox = new TextBox { Header = "RAR recovery record (%)", Text = "5", Width = 190, IsEnabled = false };
         var passwordBox = new PasswordBox { Header = "Password (optional)", MinWidth = 200 };
         var repeatBox = new PasswordBox { Header = "Type it again", MinWidth = 200 };
         var passwordHint = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.75 };
@@ -411,10 +413,10 @@ public sealed partial class MainWindow : Window
             var format = CreateFormats[Math.Max(0, formatBox.SelectedIndex)];
             nameBox.Text = StripArchiveExtension(nameBox.Text.Trim()) + ArchiveWriter.Extension(format);
             levelBox.IsEnabled = format != CreateFormat.Tar;   // plain TAR isn't compressed
-            volumeSizeBox.IsEnabled = format is CreateFormat.SevenZip or CreateFormat.Rar;
+            volumeSizeBox.IsEnabled = format == CreateFormat.SevenZip;
             if (!volumeSizeBox.IsEnabled) volumeSizeBox.Text = "";
             volumeHint.Opacity = volumeSizeBox.IsEnabled ? 0.75 : 0.4;
-            volumeHint.Text = format == CreateFormat.Rar ? "RAR5 volumes use .part1.rar, .part2.rar, and so on." : "7Z volumes use .001, .002, and so on.";
+
             UpdatePasswordHint();
         };
         passwordBox.PasswordChanged += (_, _) => UpdatePasswordHint();
@@ -462,6 +464,8 @@ public sealed partial class MainWindow : Window
         panel.Children.Add(options);
         panel.Children.Add(volumeSizeBox);
         panel.Children.Add(volumeHint);
+        panel.Children.Add(rarSolidBox);
+        panel.Children.Add(rarRecoveryBox);
         panel.Children.Add(passwords);
         panel.Children.Add(passwordHint);
         panel.Children.Add(new TextBlock { Text = "Save in", Margin = new Thickness(0, 0, 0, -8) });
@@ -486,6 +490,13 @@ public sealed partial class MainWindow : Window
             if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             {
                 problem.Message = "Give the archive a name without \\ / : * ? \" < > or |.";
+                problem.IsOpen = true;
+                args.Cancel = true;
+                return;
+            }
+            if (format == CreateFormat.Rar && (!int.TryParse(rarRecoveryBox.Text, out var recoveryPercent) || recoveryPercent is < 0 or > 100))
+            {
+                problem.Message = "RAR recovery record must be a whole number from 0 to 100 percent.";
                 problem.IsOpen = true;
                 args.Cancel = true;
                 return;
@@ -529,6 +540,8 @@ public sealed partial class MainWindow : Window
             Password = passwordBox.IsEnabled && passwordBox.Password.Length > 0 ? passwordBox.Password : null,
             VolumeSizeBytes = long.TryParse(volumeSizeBox.Text.Trim(), out var volumeMb) && volumeMb > 0
                 ? checked(volumeMb * 1024L * 1024L) : 0,
+            RarSolid = rarSolidBox.IsChecked == true,
+            RarRecoveryRecordPercent = int.TryParse(rarRecoveryBox.Text, out var recoveryPercent) ? recoveryPercent : 5,
         };
         var archiveName = Path.GetFileName(target);
 
