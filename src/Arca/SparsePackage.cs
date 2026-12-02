@@ -12,6 +12,18 @@ internal static class SparsePackage
 
     public static bool HasIdentityPackage => File.Exists(Path.Combine(AppContext.BaseDirectory, "Arca.Identity.msix"));
 
+    public static bool NeedsRegistration
+    {
+        get
+        {
+            if (!HasIdentityPackage || !IsSigningCertificateTrusted()) return false;
+            var marker = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arca", "explorer-location.txt");
+            var external = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+            try { return !File.Exists(marker) || !string.Equals(File.ReadAllText(marker).Trim(), external, StringComparison.OrdinalIgnoreCase); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
+        }
+    }
+
     public static bool Register()
     {
         var package = Path.Combine(AppContext.BaseDirectory, "Arca.Identity.msix");
