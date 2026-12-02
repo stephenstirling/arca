@@ -7,7 +7,11 @@ namespace Arca.Core.Tests;
 public sealed class CabArchiveServiceTests : IDisposable
 {
     private readonly string _work = Path.Combine(Path.GetTempPath(), "arca-cab-" + Guid.NewGuid().ToString("N"));
-    private readonly bool _canRunSevenZip = OperatingSystem.IsWindows() && File.Exists(SevenZipCli.DefaultPath);
+    private static void RequireSevenZip()
+    {
+        if (OperatingSystem.IsWindows())
+            Assert.True(File.Exists(SevenZipCli.DefaultPath), "The bundled 7-Zip executable must be copied beside the test assembly.");
+    }
 
     public CabArchiveServiceTests() => Directory.CreateDirectory(_work);
 
@@ -20,7 +24,8 @@ public sealed class CabArchiveServiceTests : IDisposable
     [Fact]
     public void Lists_tests_and_extracts_a_stored_cabinet()
     {
-        if (!_canRunSevenZip) return;
+        if (!OperatingSystem.IsWindows()) return;
+        RequireSevenZip();
 
         var cab = MakeCab("hello.txt", Encoding.UTF8.GetBytes("hello from CAB"));
         Assert.True(ArchiveService.CanOpen(cab));
