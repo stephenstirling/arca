@@ -304,11 +304,11 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
 // its own linkage. Give the implementations private C-linkage names and
 // export the COM-required names as linker aliases to avoid redeclaration
 // conflicts while preserving the standard in-proc server entry points.
-extern "C" __declspec(dllexport) HRESULT WINAPI ArcaDllCanUnloadNow() {
+extern "C" HRESULT WINAPI ArcaDllCanUnloadNow() {
     return g_objects.load() == 0 && g_locks.load() == 0 ? S_OK : S_FALSE;
 }
 
-extern "C" __declspec(dllexport) HRESULT WINAPI ArcaDllGetClassObject(REFCLSID clsid, REFIID iid, void** out) {
+extern "C" HRESULT WINAPI ArcaDllGetClassObject(REFCLSID clsid, REFIID iid, void** out) {
     CommandKind kind;
     if (!KindForId(clsid, &kind)) return CLASS_E_CLASSNOTAVAILABLE;
     auto factory = new (std::nothrow) ClassFactory(kind);
@@ -318,5 +318,3 @@ extern "C" __declspec(dllexport) HRESULT WINAPI ArcaDllGetClassObject(REFCLSID c
     return hr;
 }
 
-#pragma comment(linker, "/EXPORT:DllCanUnloadNow=ArcaDllCanUnloadNow")
-#pragma comment(linker, "/EXPORT:DllGetClassObject=ArcaDllGetClassObject")
