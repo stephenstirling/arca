@@ -27,11 +27,27 @@ jobs:
       - name: Build native Explorer extension
         run: msbuild src/Arca.Shell/ArcaShell.vcxproj /m /p:Configuration=Release /p:Platform=x64 "/p:OutDir=${{ runner.temp }}/arca-build/"
 
-      # Ship 7-Zip, its licence, and the native Windows 11 Explorer command server beside Arca.exe.
+      # CI uses an ephemeral certificate to validate the sparse MSIX package; it is never distributed.
+      - name: Build and sign sparse identity package
+        shell: pwsh
+        run: |
+          $password = ConvertTo-SecureString "Arca-CI-Only-Temporary" -AsPlainText -Force
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=Arca, O=Stephen Stirling" -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My
+          try {
+            $pfx = Join-Path $env:RUNNER_TEMP "arca-ci.pfx"
+            Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $password | Out-Null
+            $env:ARCA_PFX_PASSWORD = "Arca-CI-Only-Temporary"
+            ./tools/Build-IdentityPackage.ps1 -Version "0.0.0.1" -ShellDllPath (Join-Path $env:RUNNER_TEMP "arca-build/ArcaShell.dll") -OutPath (Join-Path $env:RUNNER_TEMP "arca-build/Arca.Identity.msix") -PfxPath $pfx
+          } finally {
+            Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey -ErrorAction SilentlyContinue
+            Remove-Item (Join-Path $env:RUNNER_TEMP "arca-ci.pfx") -Force -ErrorAction SilentlyContinue
+          }
+
+      # Ship 7-Zip, its licence, and the signed identity package beside Arca.exe.
       - name: Check 7-Zip is included
         shell: pwsh
         run: |
-          foreach ($f in '7-Zip/7za.exe', '7-Zip/License.txt', 'ArcaShell.dll') {
+          foreach ($f in '7-Zip/7za.exe', '7-Zip/License.txt', 'ArcaShell.dll', 'Arca.Identity.msix') {
             if (-not (Test-Path (Join-Path $env:RUNNER_TEMP "arca-build/$f"))) { throw "$f is missing from the build." }
           }
 
