@@ -32,7 +32,11 @@ dotnet publish (Join-Path $repo 'src/Arca') -c Release -r win-x64 --self-contain
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
 
 # Build the native IExplorerCommand COM server used by Windows 11 File Explorer.
-& msbuild (Join-Path $repo "src/Arca.Shell/ArcaShell.vcxproj") /m /p:Configuration=Release /p:Platform=x64 "/p:OutDir=$stage\"
+$vswhere = Join-Path "${env:ProgramFiles(x86)}" "Microsoft Visual Studio/Installer/vswhere.exe"
+$vs = & $vswhere -latest -products "*" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if (-not $vs) { throw "Visual Studio C++ build tools were not found." }
+$msbuild = Join-Path $vs "MSBuild/Current/Bin/MSBuild.exe"
+& $msbuild (Join-Path $repo "src/Arca.Shell/ArcaShell.vcxproj") /m /p:Configuration=Release /p:Platform=x64 "/p:OutDir=$stage\"
 if ($LASTEXITCODE -ne 0) { throw "Building ArcaShell.dll failed ($LASTEXITCODE)" }
 if (-not (Test-Path (Join-Path $stage "ArcaShell.dll"))) { throw "ArcaShell.dll was not built into the release." }
 
