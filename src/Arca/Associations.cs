@@ -82,9 +82,10 @@ internal static class Associations
             if (on) Register();
             else
             {
-                bool removed = RemoveExplorerMenu();
+                RemoveExplorerMenu();
                 SparsePackage.Unregister();
-                if (removed) NotifyShell();
+                // The sparse package, not just registry verbs, changes Explorer's cached menu.
+                NotifyShell();
             }
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
