@@ -28,7 +28,7 @@
       <Extensions>
         <com:Extension Category="windows.comServer">
           <com:ComServer>
-            <com:SurrogateServer AppId="{71F39F30-2A4B-4B8C-916E-7C3B4A881100}" DisplayName="Arca Explorer commands">
+            <com:SurrogateServer AppId="71F39F30-2A4B-4B8C-916E-7C3B4A881100" DisplayName="Arca Explorer commands">
               <com:Class Id="71F39F31-2A4B-4B8C-916E-7C3B4A881101" Path="ArcaShell.dll" ThreadingModel="STA" />
               <com:Class Id="71F39F32-2A4B-4B8C-916E-7C3B4A881102" Path="ArcaShell.dll" ThreadingModel="STA" />
               <com:Class Id="71F39F33-2A4B-4B8C-916E-7C3B4A881103" Path="ArcaShell.dll" ThreadingModel="STA" />
