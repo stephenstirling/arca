@@ -152,13 +152,19 @@ public static class ArchiveService
                 if (options.Overwrite == OverwriteMode.Rename) fullPath = UniquePath(fullPath);
             }
 
+            string? temporaryPath = null;
+            var extracted = false;
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+                var directory = Path.GetDirectoryName(fullPath)!;
+                Directory.CreateDirectory(directory);
 
+                // Always write beside the destination, then move into place only after the entry is complete.
+                // In Overwrite mode this keeps the old file intact if reading, writing, or cancellation fails.
+                temporaryPath = Path.Combine(directory, $".arca-{Guid.NewGuid():N}.tmp");
                 string? abort = null;
                 using (var input = open())
-                using (var output = new FileStream(fullPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (var output = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     int n;
                     while ((n = input.Read(buffer, 0, buffer.Length)) > 0)
@@ -174,31 +180,40 @@ public static class ArchiveService
                 if (abort is not null)
                 {
                     result.AbortReason = abort;
-                    TryDelete(fullPath); // don't leave the half-written file behind
                     return false;
                 }
 
                 if (entry.LastModifiedTime is DateTime modified)
                 {
-                    try { File.SetLastWriteTime(fullPath, modified); }
+                    try { File.SetLastWriteTime(temporaryPath, modified); }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException) { }
                 }
-                if (mark is not null) MarkOfTheWeb.Apply(fullPath, mark);
+                if (mark is not null) MarkOfTheWeb.Apply(temporaryPath, mark);
+
+                // File.Move on the same volume commits the completed temporary file. Without overwrite,
+                // a destination created by another process in the meantime is never silently replaced.
+                File.Move(temporaryPath, fullPath, overwrite: options.Overwrite == OverwriteMode.Overwrite);
+                temporaryPath = null;
 
                 result.FilesExtracted++;
-                progress?.Report(new ExtractProgress(name, result.FilesExtracted, result.BytesWritten));
+                extracted = true;
             }
             catch (OperationCanceledException)
             {
-                TryDelete(fullPath);
                 throw;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // A damaged or wrong-password entry: skip it, say why, keep going.
-                TryDelete(fullPath);
+                // A damaged or wrong-password entry: skip it, say why, and leave any prior destination untouched.
                 result.Skipped.Add(new SkippedEntry(name, ex.Message));
             }
+            finally
+            {
+                if (temporaryPath is not null) TryDelete(temporaryPath);
+            }
+            // Report only after the extraction try/catch: a faulty progress listener must not make a
+            // successfully committed file appear in the result's skipped list.
+            if (extracted) progress?.Report(new ExtractProgress(name, result.FilesExtracted, result.BytesWritten));
             return true;
         }
 

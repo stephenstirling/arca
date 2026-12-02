@@ -44,11 +44,17 @@ public sealed class VolumesTests : IDisposable
         Assert.Equal("big.7z", set.BaseName);
     }
 
-    [Fact]
-    public void A_name_ending_in_digits_is_not_a_split_archive()
+    [Theory]
+    [InlineData("report.0001")]
+    [InlineData("report.2024")]
+    public void A_name_ending_in_digits_is_not_a_split_archive(string name)
     {
-        var path = Touch("report.2024");
-        Assert.Equal(VolumeKind.Single, Volumes.Find(path).Kind);
+        var path = Touch(name);
+
+        var set = Volumes.Find(path);
+
+        Assert.Equal(VolumeKind.Single, set.Kind);
+        Assert.Equal(path, set.OpenPath);
     }
 
     [Fact]
@@ -102,6 +108,51 @@ public sealed class VolumesTests : IDisposable
         Touch("big.7z.002"); var third = Touch("big.7z.003");
         var ex = Assert.Throws<MissingPartException>(() => Volumes.Find(third));
         Assert.Equal("big.7z.001", ex.PartName);
+    }
+
+    [Fact]
+    public void A_split_archive_gap_is_detected_even_when_the_first_volume_is_opened()
+    {
+        var first = Touch("gap.7z.001");
+        Touch("gap.7z.003");
+
+        var ex = Assert.Throws<MissingPartException>(() => Volumes.Find(first));
+
+        Assert.Equal("gap.7z.002", ex.PartName);
+    }
+
+    [Fact]
+    public void A_new_style_rar_gap_is_detected_from_the_first_volume()
+    {
+        var first = Touch("gap.part01.rar");
+        Touch("gap.part03.rar");
+
+        var ex = Assert.Throws<MissingPartException>(() => Volumes.Find(first));
+
+        Assert.Equal("gap.part02.rar", ex.PartName);
+    }
+
+    [Fact]
+    public void An_old_style_rar_gap_is_detected_from_the_first_volume()
+    {
+        var first = Touch("gap.rar");
+        Touch("gap.r01");
+
+        var ex = Assert.Throws<MissingPartException>(() => Volumes.Find(first));
+
+        Assert.Equal("gap.r00", ex.PartName);
+    }
+
+    [Fact]
+    public void A_spanned_zip_gap_is_detected_from_the_first_volume()
+    {
+        var first = Touch("gap.z01");
+        Touch("gap.z03");
+        Touch("gap.zip");
+
+        var ex = Assert.Throws<MissingPartException>(() => Volumes.Find(first));
+
+        Assert.Equal("gap.z02", ex.PartName);
     }
 
     [Fact]

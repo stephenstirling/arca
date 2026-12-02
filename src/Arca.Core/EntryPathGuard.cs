@@ -66,8 +66,10 @@ public static class EntryPathGuard
             return false;
         }
 
-        var root = Path.GetFullPath(destinationRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        var rootWithSeparator = root + Path.DirectorySeparatorChar;
+        // TrimEndingDirectorySeparator preserves filesystem roots (for example C:\\ and \\\\server\\share\\).
+        // Trimming a root turns C:\\ into C:, which is drive-relative on Windows.
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destinationRoot));
+        var rootWithSeparator = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
         var full = Path.GetFullPath(Path.Combine(root, relative));
 
         // Belt and braces: the name checks above should already make this impossible.
@@ -95,7 +97,7 @@ public static class EntryPathGuard
         {
             if (File.Exists(full) && (File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0) return true;
 
-            var rootWithSeparator = root + Path.DirectorySeparatorChar;
+            var rootWithSeparator = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
             var dir = Path.GetDirectoryName(full);
             while (!string.IsNullOrEmpty(dir) && dir.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase))
             {

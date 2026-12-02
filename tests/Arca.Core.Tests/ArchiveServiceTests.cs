@@ -195,6 +195,26 @@ public sealed class ArchiveServiceTests : IDisposable
     }
 
     [Fact]
+    public void Aborting_an_overwrite_keeps_the_existing_file_intact()
+    {
+        var zip = MakeZip("overwrite-abort.zip", ("a.txt", new byte[100_000]));
+        var output = OutDir();
+        var destination = Path.Combine(output, "a.txt");
+        File.WriteAllText(destination, "original contents");
+
+        var result = ArchiveService.Extract(zip, output, new ExtractOptions
+        {
+            SmartFolder = false,
+            Overwrite = OverwriteMode.Overwrite,
+            Limits = new SafetyLimits { MaxTotalBytes = 1_000 },
+        });
+
+        Assert.False(result.Completed);
+        Assert.Equal("original contents", File.ReadAllText(destination));
+        Assert.Equal(0, result.FilesExtracted);
+    }
+
+    [Fact]
     public void Reports_progress_for_each_file()
     {
         var zip = MakeZip("p.zip", ("a.txt", Text("A")), ("b.txt", Text("B")), ("c.txt", Text("C")));
@@ -204,6 +224,20 @@ public sealed class ArchiveServiceTests : IDisposable
 
         Assert.Equal(3, reports.Count);
         Assert.Equal(3, reports[^1].FilesExtracted);
+    }
+
+    [Fact]
+    public void A_progress_callback_failure_does_not_mark_a_committed_file_as_skipped()
+    {
+        var zip = MakeZip("progress-failure.zip", ("a.txt", Text("complete")));
+        var output = OutDir();
+        var destination = Path.Combine(output, "a.txt");
+        var progress = new SyncProgress<ExtractProgress>(_ => throw new InvalidOperationException("progress listener failed"));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            ArchiveService.Extract(zip, output, new ExtractOptions { SmartFolder = false }, progress));
+
+        Assert.Equal("complete", File.ReadAllText(destination));
     }
 
     [Fact]

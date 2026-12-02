@@ -54,6 +54,7 @@ public static class Volumes
             var width = m.Groups["n"].Length;
             string Part(int i) => Path.Combine(dir, $"{m.Groups["base"].Value}.part{i.ToString(CultureInfo.InvariantCulture).PadLeft(width, '0')}.rar");
             var parts = Consecutive(Part, 1);
+            EnsureNoGap(Part, parts.Count + 1, 9_999);
             return Checked(new VolumeSet(VolumeKind.RarVolumes, Part(1), parts, m.Groups["base"].Value + ".rar"), full, Part(parts.Count + 1));
         }
 
@@ -63,8 +64,19 @@ public static class Volumes
             var width = m.Groups["n"].Length;
             string Part(int i) => Path.Combine(dir, $"{m.Groups["base"].Value}.{i.ToString(CultureInfo.InvariantCulture).PadLeft(width, '0')}");
             var parts = Consecutive(Part, 1);
-            // "report.2024" is a name ending in digits, not a piece of a split archive.
-            if (parts.Count == 0 && !File.Exists(Part(2))) return Single(full);
+            // A lone numeric filename (for example report.0001) is ambiguous. Treat it as
+            // an ordinary archive unless another numbered piece proves it is a split set.
+            if (parts.Count == 1 &&
+                string.Equals(Path.GetFullPath(parts[0]), full, StringComparison.OrdinalIgnoreCase) &&
+                !HasPartAfter(Part, 2, 9_999))
+                return Single(full);
+            if (parts.Count == 0)
+            {
+                // The opened file is a later piece and the first piece is missing.
+                if (!HasPartAfter(Part, 1, 9_999, full)) return Single(full);
+                throw new MissingPartException(Path.GetFileName(Part(1)));
+            }
+            EnsureNoGap(Part, parts.Count + 1, 9_999);
             return Checked(new VolumeSet(VolumeKind.Split, Part(1), parts, m.Groups["base"].Value), full, Part(parts.Count + 1));
         }
 
@@ -73,11 +85,16 @@ public static class Volumes
         {
             var stem = Path.Combine(dir, m.Groups["base"].Value);
             var first = stem + ".rar";
-            if (m.Groups["ext"].Value.Equals("rar", StringComparison.OrdinalIgnoreCase) && !File.Exists(stem + ".r00"))
-                return Single(full);
             // .rar is part 1, then .r00 is part 2, .r01 part 3 …
             string Part(int i) => i == 1 ? first : $"{stem}.r{(i - 2).ToString("00", CultureInfo.InvariantCulture)}";
+            if (m.Groups["ext"].Value.Equals("rar", StringComparison.OrdinalIgnoreCase) && !File.Exists(stem + ".r00"))
+            {
+                if (HasPartAfter(Part, 2, 101))
+                    throw new MissingPartException(Path.GetFileName(Part(2)));
+                return Single(full);
+            }
             var parts = Consecutive(Part, 1, max: 101);
+            EnsureNoGap(Part, parts.Count + 1, 101);
             return Checked(new VolumeSet(VolumeKind.RarVolumes, first, parts, m.Groups["base"].Value + ".rar"), full, Part(parts.Count + 1));
         }
 
@@ -86,10 +103,15 @@ public static class Volumes
         {
             var stem = Path.Combine(dir, m.Groups["base"].Value);
             var last = stem + ".zip";
-            if (m.Groups["ext"].Value.Equals("zip", StringComparison.OrdinalIgnoreCase) && !File.Exists(stem + ".z01"))
-                return Single(full);
             string Part(int i) => $"{stem}.z{i.ToString("00", CultureInfo.InvariantCulture)}";
+            if (m.Groups["ext"].Value.Equals("zip", StringComparison.OrdinalIgnoreCase) && !File.Exists(stem + ".z01"))
+            {
+                if (HasPartAfter(Part, 1, 99))
+                    throw new MissingPartException(Path.GetFileName(Part(1)));
+                return Single(full);
+            }
             var parts = Consecutive(Part, 1, max: 99);
+            EnsureNoGap(Part, parts.Count + 1, 99);
             var missing = Part(parts.Count + 1);
             if (!File.Exists(last)) throw new MissingPartException(Path.GetFileName(last));
             parts.Add(last);
@@ -109,7 +131,27 @@ public static class Volumes
         return parts;
     }
 
-    /// <summary>The opened file must be in the set; when it isn't, a part between the last one found and it is missing.</summary>
+    /// <summary>Checks for any later numbered part after the first gap, including when the first volume was opened.</summary>
+    private static bool HasPartAfter(Func<int, string> part, int first, int max, string? excludePath = null)
+    {
+        var directory = Path.GetDirectoryName(part(first))!;
+        var names = Directory.EnumerateFiles(directory)
+            .Select(Path.GetFileName)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (int i = first; i <= max; i++)
+            if (names.Contains(Path.GetFileName(part(i))) &&
+                (excludePath is null || !string.Equals(Path.GetFullPath(part(i)), Path.GetFullPath(excludePath), StringComparison.OrdinalIgnoreCase)))
+                return true;
+        return false;
+    }
+
+    private static void EnsureNoGap(Func<int, string> part, int firstMissing, int max)
+    {
+        if (HasPartAfter(part, firstMissing + 1, max))
+            throw new MissingPartException(Path.GetFileName(part(firstMissing)));
+    }
+
+    /// <summary>The opened file must be part of the contiguous set discovered from the first volume.</summary>
     private static VolumeSet Checked(VolumeSet set, string opened, string nextAfterLastFound)
     {
         if (set.Parts.Count == 0 || !File.Exists(set.OpenPath)) throw new MissingPartException(Path.GetFileName(set.OpenPath));

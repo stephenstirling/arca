@@ -71,6 +71,16 @@ public class EntryPathGuardTests
     }
 
     [Fact]
+    public void Resolves_when_destination_is_a_windows_drive_root()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var root = Path.GetPathRoot(Path.GetTempPath())!;
+        Assert.True(EntryPathGuard.TryResolve(root, "arca-root-test.txt", out var full, out var problem), problem);
+        Assert.Equal(Path.Combine(root, "arca-root-test.txt"), full);
+    }
+
+    [Fact]
     public void Refuses_to_resolve_an_escape()
     {
         var root = Path.Combine(Path.GetTempPath(), "arca-guard-" + Guid.NewGuid().ToString("N"));
