@@ -100,9 +100,40 @@ public static class FileAssociations
         }
     }
 
+    /// <summary>Registers the native IExplorerCommand handler used by the modern Windows 11 context menu.</summary>
+    public static IReadOnlyList<RegistryEntry> ModernContextMenuPlan(string exePath, string shellDllPath)
+    {
+        string icon = "\"" + exePath + "\",0";
+        var entries = new List<RegistryEntry> { new(ShellExecutableKey, "Executable", exePath) };
+        foreach (var clsid in new[] { RootCommandClsid, ExtractHereClsid, ExtractToClsid, OpenClsid, CreateClsid })
+        {
+            var server = ShellClsidRoot + clsid + @"\InprocServer32";
+            entries.Add(new(server, "", shellDllPath));
+            entries.Add(new(server, "ThreadingModel", "Apartment"));
+        }
+        foreach (var ext in Extensions)
+        {
+            var menu = ArchiveMenuKey(ext);
+            entries.Add(new(menu, "MUIVerb", "Arca"));
+            entries.Add(new(menu, "Icon", icon));
+            entries.Add(new(menu, "ExplorerCommandHandler", RootCommandClsid));
+        }
+        foreach (var key in new[] { AddToArchiveKeys[0], AddToArchiveKeys[1] })
+        {
+            entries.Add(new(key, "MUIVerb", "Create archive with Arca…"));
+            entries.Add(new(key, "Icon", icon));
+            entries.Add(new(key, "ExplorerCommandHandler", CreateClsid));
+        }
+        return entries;
+    }
     /// <summary>Every key <see cref="ContextMenuPlan"/> creates at its top, for removing the menu again.</summary>
     public static IReadOnlyList<string> ContextMenuKeys =>
-        [.. Extensions.Select(ArchiveMenuKey), .. AddToArchiveKeys];
+        [
+            .. Extensions.Select(ArchiveMenuKey),
+            .. AddToArchiveKeys,
+            .. new[] { RootCommandClsid, ExtractHereClsid, ExtractToClsid, OpenClsid, CreateClsid }.Select(id => ShellClsidRoot + id),
+            ShellExecutableKey,
+        ];
 
     /// <summary>SystemFileAssociations, so the submenu shows whichever program the person made the default for that type.</summary>
     private static string ArchiveMenuKey(string extension) => $@"Software\Classes\SystemFileAssociations\{extension}\shell\Arca";
