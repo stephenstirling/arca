@@ -22,7 +22,7 @@ that [Integra](https://github.com/stephenstirling/integra) installs and updates.
 | Creating Zstandard, creating split archives | Planned |
 | Creating RAR5 | Yes, using the user's installed RARLAB `rar.exe`; Arca does not redistribute the proprietary compressor |
 
-RAR is read with SharpCompress's own reader, so no RARLAB UnRAR source is involved. RAR5 creation invokes the user's installed RARLAB `rar.exe`; the user must comply with RARLAB's WinRAR/RAR licence terms. Arca does not bundle or modify that executable. 7z and password-protected
+RAR is read with SharpCompress's own reader, so no RARLAB UnRAR source is involved. RAR5 creation invokes the user's installed RARLAB `rar.exe`; users must comply with RARLAB's WinRAR/RAR licence terms. Arca does not bundle or modify that executable. Initial RAR creation supports compression levels, solid mode and recovery records; password encryption and RAR multi-volume creation are not included in this first increment. RAR5 creation invokes the user's installed RARLAB `rar.exe`; the user must comply with RARLAB's WinRAR/RAR licence terms. Arca does not bundle or modify that executable. 7z and password-protected
 archives are created with 7-Zip's own `7za.exe` (LGPL), which ships beside Arca; see `third-party/7-Zip/README.md`.
 
 ## Roadmap (from the WinRAR / 7-Zip gap list)
