@@ -19,12 +19,6 @@ public static class FileAssociations
     public const string CapabilitiesKey = @"Software\Arca\Capabilities";
     public const string RegisteredApplicationsKey = @"Software\RegisteredApplications";
     public const string ShellExecutableKey = @"Software\Arca\Shell";
-    public const string ShellClsidRoot = @"Software\Classes\CLSID\";
-    public const string RootCommandClsid = "{71F39F31-2A4B-4B8C-916E-7C3B4A881101}";
-    public const string ExtractHereClsid = "{71F39F32-2A4B-4B8C-916E-7C3B4A881102}";
-    public const string ExtractToClsid = "{71F39F33-2A4B-4B8C-916E-7C3B4A881103}";
-    public const string OpenClsid = "{71F39F34-2A4B-4B8C-916E-7C3B4A881104}";
-    public const string CreateClsid = "{71F39F35-2A4B-4B8C-916E-7C3B4A881105}";
 
     /// <summary>Only formats <see cref="ArchiveFormats.CanRead"/> accepts: offering Arca for a file it then refuses would be worse than not offering it.</summary>
     public static readonly IReadOnlyList<string> Extensions =
@@ -100,40 +94,12 @@ public static class FileAssociations
         }
     }
 
-    /// <summary>Registers the native IExplorerCommand handler used by the modern Windows 11 context menu.</summary>
-    public static IReadOnlyList<RegistryEntry> ModernContextMenuPlan(string exePath, string shellDllPath)
-    {
-        string icon = "\"" + exePath + "\",0";
-        var entries = new List<RegistryEntry> { new(ShellExecutableKey, "Executable", exePath) };
-        foreach (var clsid in new[] { RootCommandClsid, ExtractHereClsid, ExtractToClsid, OpenClsid, CreateClsid })
-        {
-            var server = ShellClsidRoot + clsid + @"\InprocServer32";
-            entries.Add(new(server, "", shellDllPath));
-            entries.Add(new(server, "ThreadingModel", "Apartment"));
-        }
-        foreach (var ext in Extensions)
-        {
-            var menu = ArchiveMenuKey(ext);
-            entries.Add(new(menu, "MUIVerb", "Arca"));
-            entries.Add(new(menu, "Icon", icon));
-            entries.Add(new(menu, "ExplorerCommandHandler", RootCommandClsid));
-        }
-        foreach (var key in new[] { AddToArchiveKeys[0], AddToArchiveKeys[1] })
-        {
-            entries.Add(new(key, "MUIVerb", "Create archive with Arca…"));
-            entries.Add(new(key, "Icon", icon));
-            entries.Add(new(key, "ExplorerCommandHandler", CreateClsid));
-        }
-        return entries;
-    }
     /// <summary>Every key <see cref="ContextMenuPlan"/> creates at its top, for removing the menu again.</summary>
+    public static IReadOnlyList<string> LegacyContextMenuKeys =>
+        [.. Extensions.Select(ArchiveMenuKey), .. AddToArchiveKeys];
+
     public static IReadOnlyList<string> ContextMenuKeys =>
-        [
-            .. Extensions.Select(ArchiveMenuKey),
-            .. AddToArchiveKeys,
-            .. new[] { RootCommandClsid, ExtractHereClsid, ExtractToClsid, OpenClsid, CreateClsid }.Select(id => ShellClsidRoot + id),
-            ShellExecutableKey,
-        ];
+        [.. LegacyContextMenuKeys, ShellExecutableKey];
 
     /// <summary>SystemFileAssociations, so the submenu shows whichever program the person made the default for that type.</summary>
     private static string ArchiveMenuKey(string extension) => $@"Software\Classes\SystemFileAssociations\{extension}\shell\Arca";
