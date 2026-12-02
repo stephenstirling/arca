@@ -3,11 +3,13 @@
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:desktop2="http://schemas.microsoft.com/appx/manifest/desktop/windows10/2"
   xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
   xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
   xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap10 com desktop4 desktop5 rescap">
+  IgnorableNamespaces="uap uap3 uap10 com desktop2 desktop4 desktop5 rescap">
   <Identity Name="StephenStirling.Arca" Publisher="CN=Arca, O=Stephen Stirling" Version="0.1.0.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>Arca</DisplayName>
@@ -34,6 +36,8 @@
               <com:Class Id="71F39F33-2A4B-4B8C-916E-7C3B4A881103" Path="ArcaShell.dll" ThreadingModel="STA" />
               <com:Class Id="71F39F34-2A4B-4B8C-916E-7C3B4A881104" Path="ArcaShell.dll" ThreadingModel="STA" />
               <com:Class Id="71F39F35-2A4B-4B8C-916E-7C3B4A881105" Path="ArcaShell.dll" ThreadingModel="STA" />
+              <com:Class Id="71F39F36-2A4B-4B8C-916E-7C3B4A881106" Path="ArcaShell.dll" ThreadingModel="STA" />
+              <com:Class Id="71F39F37-2A4B-4B8C-916E-7C3B4A881107" Path="ArcaShell.dll" ThreadingModel="STA" />
             </com:SurrogateServer>
           </com:ComServer>
         </com:Extension>
@@ -54,6 +58,26 @@
             <desktop5:ItemType Type="Directory"><desktop5:Verb Id="ArcaCreateArchive" Clsid="71F39F35-2A4B-4B8C-916E-7C3B4A881105" /></desktop5:ItemType>
           </desktop4:FileExplorerContextMenus>
         </desktop4:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="arcaarchives">
+            <uap:SupportedFileTypes>
+              <uap:FileType>.zip</uap:FileType>
+              <uap:FileType>.7z</uap:FileType>
+              <uap:FileType>.rar</uap:FileType>
+              <uap:FileType>.tar</uap:FileType>
+              <uap:FileType>.gz</uap:FileType>
+              <uap:FileType>.tgz</uap:FileType>
+              <uap:FileType>.bz2</uap:FileType>
+              <uap:FileType>.tbz</uap:FileType>
+              <uap:FileType>.tbz2</uap:FileType>
+              <uap:FileType>.xz</uap:FileType>
+              <uap:FileType>.txz</uap:FileType>
+              <uap:FileType>.001</uap:FileType>
+            </uap:SupportedFileTypes>
+            <desktop2:ThumbnailHandler Clsid="71F39F36-2A4B-4B8C-916E-7C3B4A881106" />
+            <desktop2:DesktopPreviewHandler Clsid="71F39F37-2A4B-4B8C-916E-7C3B4A881107" />
+          </uap3:FileTypeAssociation>
+        </uap:Extension>
       </Extensions>
     </Application>
   </Applications>
