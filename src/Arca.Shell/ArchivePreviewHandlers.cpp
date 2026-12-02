@@ -75,8 +75,11 @@ bool EndsWithInsensitive(const std::wstring& value, const std::wstring& suffix) 
 ArchiveInfo Inspect(IStream* stream, const std::wstring& path) {
     ArchiveInfo info;
     STATSTG stat{};
-    if (SUCCEEDED(stream->Stat(&stat, STATFLAG_NONAME))) {
+    std::wstring effectivePath = path;
+    if (SUCCEEDED(stream->Stat(&stat, STATFLAG_DEFAULT))) {
         info.size = FormatBytes(stat.cbSize.QuadPart);
+        if (effectivePath.empty() && stat.pwcsName) effectivePath = stat.pwcsName;
+        if (stat.pwcsName) CoTaskMemFree(stat.pwcsName);
     }
     BYTE header[512]{};
     ULONG headerBytes = static_cast<ULONG>(std::min<ULONGLONG>(sizeof(header), stat.cbSize.QuadPart));
@@ -141,8 +144,8 @@ ArchiveInfo Inspect(IStream* stream, const std::wstring& path) {
         }
     }
 
-    if (!path.empty()) {
-        std::wstring lower = path;
+    if (!effectivePath.empty()) {
+        std::wstring lower = effectivePath;
         std::transform(lower.begin(), lower.end(), lower.begin(), [](wchar_t ch) { return static_cast<wchar_t>(towlower(ch)); });
         bool volume = EndsWithInsensitive(lower, L".7z.001") ||
             (lower.find(L".part") != std::wstring::npos && lower.find(L".rar") != std::wstring::npos) ||
