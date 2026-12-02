@@ -8,6 +8,7 @@ public enum ArchiveFormat
     SevenZip,
     Rar4,
     Rar5,
+    Ace,
     Tar,
     Gzip,
     Bzip2,
@@ -21,7 +22,7 @@ public static class ArchiveFormats
 {
     /// <summary>True for the formats the reader in this build can open. The rest are recognised so Arca can say so plainly.</summary>
     public static bool CanRead(ArchiveFormat format) => format is
-        ArchiveFormat.Zip or ArchiveFormat.SevenZip or ArchiveFormat.Rar4 or ArchiveFormat.Rar5 or
+        ArchiveFormat.Zip or ArchiveFormat.SevenZip or ArchiveFormat.Rar4 or ArchiveFormat.Rar5 or ArchiveFormat.Ace or
         ArchiveFormat.Tar or ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz;
 
     public static string DisplayName(ArchiveFormat format) => format switch
@@ -30,6 +31,7 @@ public static class ArchiveFormats
         ArchiveFormat.SevenZip => "7z",
         ArchiveFormat.Rar4 => "RAR",
         ArchiveFormat.Rar5 => "RAR5",
+        ArchiveFormat.Ace => "ACE",
         ArchiveFormat.Tar => "TAR",
         ArchiveFormat.Gzip => "GZip",
         ArchiveFormat.Bzip2 => "BZip2",
@@ -62,6 +64,7 @@ public static class FormatDetector
         if (StartsWith(head, 0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C)) return ArchiveFormat.SevenZip;
         if (StartsWith(head, 0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00)) return ArchiveFormat.Rar5;
         if (StartsWith(head, 0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00)) return ArchiveFormat.Rar4;
+        if (StartsWith(head, 0x2A, 0x2A, 0x41, 0x43, 0x45, 0x2A, 0x2A)) return ArchiveFormat.Ace;
         if (StartsWith(head, 0x1F, 0x8B)) return ArchiveFormat.Gzip;
         if (StartsWith(head, 0x42, 0x5A, 0x68)) return ArchiveFormat.Bzip2;
         if (StartsWith(head, 0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00)) return ArchiveFormat.Xz;
