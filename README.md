@@ -14,15 +14,15 @@ that [Integra](https://github.com/stephenstirling/integra) installs and updates.
 
 | | Status in this scaffold |
 |---|---|
-| ZIP and ZIPX, 7z, RAR/RAR5, ACE, TAR (+ gz, bz2, xz) | Read and extract; ZIPX uses the ZIP reader and supported ZIP compression codecs; ACE is legacy reader-only |
+| ZIP and ZIPX, 7z, RAR/RAR5, ACE, TAR (+ gz, bz2, xz) | Read and extract; ZIPX uses the ZIP reader; ACE is legacy reader-only |
 | Multi-part archives: `.part1.rar` / `.rar` + `.r00`, `.7z.001` (any split), `.z01` + `.zip` | Read and extract, opened from any part |
 | Zstandard, Brotli, LZ4, ZPAQ, ISO, WIM, CAB, VHD, DMG, SquashFS, CPIO, RPM, DEB, MSI, CBZ/CBR/CB7 | Planned (ISO, CAB and Zstandard are already recognised and reported as "not supported yet") |
-| Creating ZIP, 7z, TAR, TAR.GZ, TAR.BZ2 | Yes (Add button, or drop files on the window) |
+| Creating ZIP, ZIPX (LZMA), 7z, TAR, TAR.GZ, TAR.BZ2 | Yes (Add button, or drop files on the window) |
 | Passwords on new ZIP and 7z archives (AES-256; a 7z also hides its file names) | Yes |
 | Creating Zstandard, creating split archives | Planned |
 | Creating RAR | Not possible without a RARLAB licence. Planned: use the user's own `rar.exe` if WinRAR is installed |
 
-RAR and ACE are read with SharpCompress reader APIs; ACE is reader-only and triggers a legacy-format warning. ZIPX is the ZIP container format with extended compression methods, so Arca opens it through its ZIP reader. Supported ZIPX compression codecs depend on the SharpCompress version bundled with Arca; WinZip-specific JPEG/MP3/WavPack methods are not promised by this change. 7z and password-protected
+RAR and ACE are read with SharpCompress reader APIs; ACE is reader-only and triggers a legacy-format warning. ZIPX is the ZIP container format with extended compression methods, so Arca opens it through its ZIP reader. Arca creates ZIPX archives using LZMA compression. It can read the ZIPX codecs supported by SharpCompress 0.50.8; WinZip-specific JPEG/MP3/WavPack methods are not promised. 7z and password-protected
 archives are created with 7-Zip's own `7za.exe` (LGPL), which ships beside Arca; see `third-party/7-Zip/README.md`.
 
 ## Roadmap (from the WinRAR / 7-Zip gap list)
