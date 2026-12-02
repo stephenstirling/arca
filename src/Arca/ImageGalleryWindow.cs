@@ -10,7 +10,7 @@ namespace Arca;
 /// <summary>A safe, read-only gallery for image files extracted from an archive into Arca's private preview cache.</summary>
 public sealed class ImageGalleryWindow : Window
 {
-    private readonly IReadOnlyList<string> _files;
+    private readonly List<string> _files;
     private readonly Image _preview = new();
     private readonly TextBlock _caption = new();
     private int _index;
@@ -18,7 +18,7 @@ public sealed class ImageGalleryWindow : Window
     public ImageGalleryWindow(IReadOnlyList<string> files)
     {
         if (files.Count == 0) throw new ArgumentException("At least one image is required.", nameof(files));
-        _files = files;
+        _files = files.ToList();
         Title = "Image preview - Arca";
         ExtendsContentIntoTitleBar = false;
 
