@@ -227,6 +227,20 @@ public sealed class ArchiveServiceTests : IDisposable
     }
 
     [Fact]
+    public void A_progress_callback_failure_does_not_mark_a_committed_file_as_skipped()
+    {
+        var zip = MakeZip("progress-failure.zip", ("a.txt", Text("complete")));
+        var output = OutDir();
+        var destination = Path.Combine(output, "a.txt");
+        var progress = new SyncProgress<ExtractProgress>(_ => throw new InvalidOperationException("progress listener failed"));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            ArchiveService.Extract(zip, output, new ExtractOptions { SmartFolder = false }, progress));
+
+        Assert.Equal("complete", File.ReadAllText(destination));
+    }
+
+    [Fact]
     public void A_cancelled_token_stops_extraction()
     {
         var zip = MakeZip("c.zip", ("a.txt", Text("A")));
