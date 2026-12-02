@@ -39,8 +39,15 @@ try {
         $signingCertificate.Dispose()
     }
     $manifest.Save((Join-Path $payload 'AppxManifest.xml'))
-    Copy-Item $ShellDllPath (Join-Path $payload 'ArcaShell.dll')
-    Copy-Item $logoSource (Join-Path $payload 'Assets/Arca.png')
+    # Sparse packages carry identity and registration metadata only. The COM DLL and
+    # visual assets remain beside Arca.exe and are resolved from -ExternalLocation.
+    $externalRoot = Split-Path -Parent $ShellDllPath
+    if (-not (Test-Path (Join-Path $externalRoot 'Arca.exe'))) {
+        throw 'Arca.exe is missing from the sparse package external-content directory.'
+    }
+    if (-not (Test-Path (Join-Path $externalRoot 'Assets/Arca.png'))) {
+        throw 'Assets/Arca.png is missing from the sparse package external-content directory.'
+    }
 
     $kit = Join-Path "${env:ProgramFiles(x86)}" 'Windows Kits/10/bin'
     $makeappx = Get-ChildItem $kit -Filter makeappx.exe -Recurse -ErrorAction SilentlyContinue |
@@ -71,9 +78,11 @@ try {
         & $makeappx.FullName unpack /p $OutPath /d $verifyDir
         if ($LASTEXITCODE -ne 0) { throw "MakeAppx could not reopen the generated package ($LASTEXITCODE)." }
         $packedManifest = Join-Path $verifyDir 'AppxManifest.xml'
-        $packedDll = Join-Path $verifyDir 'ArcaShell.dll'
-        if (-not (Test-Path $packedManifest) -or -not (Test-Path $packedDll)) {
-            throw 'The generated sparse package is missing its manifest or native COM server.'
+        if (-not (Test-Path $packedManifest)) {
+            throw 'The generated sparse package is missing its manifest.'
+        }
+        if (Test-Path (Join-Path $verifyDir 'ArcaShell.dll')) {
+            throw 'The sparse package must not contain the native DLL; it belongs in the external application directory.'
         }
         [xml]$null = Get-Content $packedManifest -Raw
     } finally {
