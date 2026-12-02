@@ -223,6 +223,20 @@ public sealed partial class MainWindow : Window
         TotalText.Text = $"Total {folders:N0} {Plural(folders, "folder")} and {total:N0} bytes in {fileCount:N0} {Plural(fileCount, "file")}";
     }
 
+    private static string UniqueFilePath(string path)
+    {
+        if (!File.Exists(path) && !Directory.Exists(path)) return path;
+
+        var directory = Path.GetDirectoryName(path) ?? Environment.CurrentDirectory;
+        var stem = Path.GetFileNameWithoutExtension(path);
+        var extension = Path.GetExtension(path);
+        for (var index = 2; ; index++)
+        {
+            var candidate = Path.Combine(directory, $"{stem} ({index}){extension}");
+            if (!File.Exists(candidate) && !Directory.Exists(candidate)) return candidate;
+        }
+    }
+
     private static string Plural(int n, string word) => n == 1 ? word : word + "s";
 
     private List<ArchiveNode> SelectedNodes() =>
@@ -688,7 +702,7 @@ public sealed partial class MainWindow : Window
 
         var directory = Path.GetDirectoryName(listing.ArchivePath) ?? Environment.CurrentDirectory;
         var stem = Path.GetFileNameWithoutExtension(listing.ArchivePath);
-        var output = ArchiveService.UniquePath(Path.Combine(directory, stem + ".repaired.zip"));
+        var output = UniqueFilePath(Path.Combine(directory, stem + ".repaired.zip"));
         var confirm = new ContentDialog
         {
             Title = "Recover readable files?",
