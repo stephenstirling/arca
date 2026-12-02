@@ -13,6 +13,7 @@
 extern "C" long ArcaPreviewObjectCount();
 extern "C" HRESULT ArcaCreateThumbnailFactory(REFIID iid, void** out);
 extern "C" HRESULT ArcaCreatePreviewFactory(REFIID iid, void** out);
+extern "C" HRESULT ArcaCreatePropertyFactory(REFIID iid, void** out);
 
 namespace {
 enum class CommandKind { Root, ExtractHere, ExtractTo, Open, Create };
@@ -23,6 +24,7 @@ const CLSID OpenId = { 0x71f39f34, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x8
 const CLSID CreateId = { 0x71f39f35, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x05} };
 const CLSID ThumbnailId = { 0x71f39f36, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x06} };
 const CLSID PreviewId   = { 0x71f39f37, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x07} };
+const CLSID PropertyId  = { 0x71f39f38, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x08} };
 std::atomic<long> g_objects{0};
 std::atomic<long> g_locks{0};
 
@@ -317,6 +319,7 @@ extern "C" HRESULT WINAPI ArcaDllCanUnloadNow() {
 extern "C" HRESULT WINAPI ArcaDllGetClassObject(REFCLSID clsid, REFIID iid, void** out) {
     if (IsEqualCLSID(clsid, ThumbnailId)) return ArcaCreateThumbnailFactory(iid, out);
     if (IsEqualCLSID(clsid, PreviewId)) return ArcaCreatePreviewFactory(iid, out);
+    if (IsEqualCLSID(clsid, PropertyId)) return ArcaCreatePropertyFactory(iid, out);
     CommandKind kind;
     if (!KindForId(clsid, &kind)) return CLASS_E_CLASSNOTAVAILABLE;
     auto factory = new (std::nothrow) ClassFactory(kind);
