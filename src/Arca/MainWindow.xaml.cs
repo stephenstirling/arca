@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
 using Windows.Storage;
@@ -704,6 +705,78 @@ public sealed partial class MainWindow : Window
         ShowMessage(InfoBarSeverity.Informational, "Select a file to view", "Pick a file in the list, then press View (or double-click it).");
     }
 
+    private static readonly HashSet<string> PreviewableImages = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".ico",
+    };
+
+    private const int MaxPreviewImages = 100;
+
+    private static bool IsPreviewableImage(string name) => PreviewableImages.Contains(Path.GetExtension(name));
+
+    /// <summary>Extracts a bounded set of images from the current archive folder into Arca's private preview cache.</summary>
+    private async Task PreviewImagesAsync(ArchiveNode selected)
+    {
+        if (_listing is null || _busy) return;
+        var siblings = selected.Parent?.Children ?? new List<ArchiveNode> { selected };
+        var (images, _) = ImagePreviewPlan.Select(
+            siblings.Where(n => !n.IsFolder && n.UnsafeReason is null && IsPreviewableImage(n.Name)), selected, MaxPreviewImages);
+
+        var listing = _listing;
+        var temp = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..12]);
+        var options = new ExtractOptions
+        {
+            Only = images.Select(n => n.FullPath).ToArray(),
+            SmartFolder = false,
+            Password = _password,
+            PropagateMarkOfTheWeb = true,   // the files sit in the temp folder until the gallery closes; keep them marked as downloaded
+            Overwrite = OverwriteMode.Overwrite,
+            Limits = new SafetyLimits { MaxTotalBytes = 256L * 1024 * 1024, MaxEntries = 1_000_000, MaxRatio = 200 },
+        };
+
+        HideMessage();
+        SetBusy("Preparing image previews…");
+        var token = NewToken();
+        var handedToGallery = false;
+        try
+        {
+            var result = await Task.Run(() => ArchiveService.Extract(listing.ArchivePath, temp, options, null, token), token);
+            var ready = images
+                .Select(n => (Node: n, File: Path.Combine(result.Destination, n.FullPath.Replace('/', Path.DirectorySeparatorChar))))
+                .Where(x => File.Exists(x.File)).ToList();
+            var files = ready.Select(x => x.File).ToList();
+            if (files.Count == 0)
+            {
+                ShowMessage(InfoBarSeverity.Warning, "No images could be previewed", result.AbortReason ?? result.Skipped.FirstOrDefault()?.Reason ?? "The selected images could not be read.");
+                return;
+            }
+            var start = Math.Max(0, ready.FindIndex(x => ReferenceEquals(x.Node, selected)));
+            new ImageGalleryWindow(files, start, temp).Activate();
+            handedToGallery = true;   // the gallery deletes the folder when it closes
+            if (result.AbortReason is not null || files.Count < images.Count)
+                ShowMessage(InfoBarSeverity.Warning, "Preview is limited", $"{files.Count:N0} of {images.Count:N0} images were prepared. Arca limits a preview session to 256 MB and 100 images.");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ShowMessage(InfoBarSeverity.Error, "Couldn't prepare image previews", ex.Message);
+        }
+        finally
+        {
+            SetBusy(null);
+            if (!handedToGallery) DeleteFolderInBackground(temp);
+        }
+    }
+
+    private static void DeleteFolderInBackground(string folder)
+    {
+        _ = Task.Run(() =>
+        {
+            try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* the startup cleanup removes it later */ }
+        });
+    }
+
     /// <summary>Extracts one file to a private temporary folder and opens it in its usual app. Programs and scripts are refused.</summary>
     private async Task ViewAsync(ArchiveNode node)
     {
@@ -720,6 +793,11 @@ public sealed partial class MainWindow : Window
             return;
         }
         if (node.IsEncrypted && !await EnsurePasswordAsync()) return;
+        if (IsPreviewableImage(node.Name))
+        {
+            await PreviewImagesAsync(node);
+            return;
+        }
 
         var listing = _listing;
         var temp = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..12]);
