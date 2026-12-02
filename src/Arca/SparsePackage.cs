@@ -1,0 +1,100 @@
+using System.Diagnostics;
+using System.Security.Cryptography.X509Certificates;
+
+namespace Arca;
+
+/// <summary>Registers Arca's sparse identity package so Windows 11 can load its IExplorerCommand extension.</summary>
+internal static class SparsePackage
+{
+    private const string PackageName = "StephenStirling.Arca";
+    private static string LogPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arca", "explorer-integration.log");
+
+    public static bool Register()
+    {
+        var package = Path.Combine(AppContext.BaseDirectory, "Arca.Identity.msix");
+        if (!File.Exists(package)) return false;
+        if (!IsSigningCertificateTrusted())
+        {
+            Log("The Windows 11 context menu is not registered. Trust Arca-signing.cer in Current User > Trusted People after verifying its thumbprint.");
+            return false;
+        }
+        var external = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+        var script = "$ErrorActionPreference = 'Stop'; " +
+            "$package = Get-AppxPackage -Name '" + PackageName + "'; " +
+            "if ($package -and $package.InstallLocation -eq '" + Escape(external) + "') { exit 0 }; " +
+            "Add-AppxPackage -Path '" + Escape(package) + "' -ExternalLocation '" + Escape(external) + "' -ForceUpdateFromAnyVersion -ErrorAction Stop";
+        return RunPowerShell(script, "register");
+    }
+
+    public static bool Unregister()
+    {
+        var script = "$ErrorActionPreference = 'Stop'; Get-AppxPackage -Name '" + PackageName + "' | Remove-AppxPackage -ErrorAction SilentlyContinue";
+        return RunPowerShell(script, "unregister");
+    }
+
+    private static bool IsSigningCertificateTrusted()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Arca-signing.cer");
+        if (!File.Exists(path)) return false;
+        try
+        {
+            using var certificate = new X509Certificate2(path);
+            using var store = new X509Store(StoreName.TrustedPeople, StoreLocation.CurrentUser);
+            store.Open(OpenFlags.ReadOnly);
+            return store.Certificates.Find(X509FindType.FindByThumbprint, certificate.Thumbprint, validOnly: false).Count > 0;
+        }
+        catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException)
+        {
+            Log("Could not verify the signing certificate: " + ex.Message);
+            return false;
+        }
+    }
+
+    private static bool RunPowerShell(string script, string operation)
+    {
+        try
+        {
+            var start = new ProcessStartInfo("powershell.exe")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            start.ArgumentList.Add("-NoLogo");
+            start.ArgumentList.Add("-NoProfile");
+            start.ArgumentList.Add("-NonInteractive");
+            start.ArgumentList.Add("-WindowStyle");
+            start.ArgumentList.Add("Hidden");
+            start.ArgumentList.Add("-ExecutionPolicy");
+            start.ArgumentList.Add("Bypass");
+            start.ArgumentList.Add("-Command");
+            start.ArgumentList.Add(script);
+            using var process = Process.Start(start);
+            if (process is null) throw new InvalidOperationException("PowerShell did not start.");
+            var output = process.StandardOutput.ReadToEnd();
+            var error = process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            if (process.ExitCode == 0) return true;
+            Log($"Could not {operation} the Windows 11 context menu (exit {process.ExitCode}): {error} {output}");
+            return false;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
+        {
+            Log($"Could not {operation} the Windows 11 context menu: {ex.Message}");
+            return false;
+        }
+    }
+
+    private static string Escape(string value) => value.Replace("'", "''", StringComparison.Ordinal);
+
+    private static void Log(string message)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
+            File.AppendAllText(LogPath, $"[{DateTimeOffset.Now:O}] {message}{Environment.NewLine}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+}
