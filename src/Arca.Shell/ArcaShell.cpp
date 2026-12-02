@@ -16,7 +16,7 @@ extern "C" HRESULT ArcaCreatePreviewFactory(REFIID iid, void** out);
 extern "C" HRESULT ArcaCreatePropertyFactory(REFIID iid, void** out);
 
 namespace {
-enum class CommandKind { Root, ExtractHere, ExtractTo, Open, Create };
+enum class CommandKind { Root, ExtractHere, ExtractTo, Open, Create, PortaSearch };
 const CLSID RootId = { 0x71f39f31, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x01} };
 const CLSID HereId = { 0x71f39f32, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x02} };
 const CLSID ToId   = { 0x71f39f33, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x03} };
@@ -25,6 +25,7 @@ const CLSID CreateId = { 0x71f39f35, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0
 const CLSID ThumbnailId = { 0x71f39f36, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x06} };
 const CLSID PreviewId   = { 0x71f39f37, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x07} };
 const CLSID PropertyId  = { 0x71f39f38, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x08} };
+const CLSID PortaSearchId = { 0x71f39f39, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x09} };
 std::atomic<long> g_objects{0};
 std::atomic<long> g_locks{0};
 
@@ -34,6 +35,7 @@ bool KindForId(REFCLSID id, CommandKind* kind) {
     else if (IsEqualCLSID(id, ToId)) *kind = CommandKind::ExtractTo;
     else if (IsEqualCLSID(id, OpenId)) *kind = CommandKind::Open;
     else if (IsEqualCLSID(id, CreateId)) *kind = CommandKind::Create;
+    else if (IsEqualCLSID(id, PortaSearchId)) *kind = CommandKind::PortaSearch;
     else return false;
     return true;
 }
@@ -44,6 +46,7 @@ CLSID IdForKind(CommandKind kind) {
     case CommandKind::ExtractHere: return HereId;
     case CommandKind::ExtractTo: return ToId;
     case CommandKind::Open: return OpenId;
+    case CommandKind::PortaSearch: return PortaSearchId;
     default: return CreateId;
     }
 }
@@ -54,6 +57,48 @@ std::wstring ReadArcaPath() {
     if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Arca\\Shell", L"Executable",
         RRF_RT_REG_SZ, nullptr, value, &bytes) != ERROR_SUCCESS) return {};
     return value;
+}
+
+bool PortaSearchAvailable() {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\stirling-porta", 0, KEY_READ, &key) != ERROR_SUCCESS)
+        return false;
+    RegCloseKey(key);
+    return true;
+}
+
+std::wstring UrlEncode(const std::wstring& value) {
+    if (value.empty()) return {};
+    int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (size <= 1) return {};
+    std::string utf8(static_cast<size_t>(size), '\0');
+    WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.c_str(), -1, utf8.data(), size, nullptr, nullptr);
+    utf8.pop_back();
+    const char hex[] = "0123456789ABCDEF";
+    std::wstring encoded;
+    for (unsigned char ch : utf8) {
+        if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+            (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '.' || ch == '~') {
+            encoded.push_back(static_cast<wchar_t>(ch));
+        } else {
+            encoded.push_back(L'%');
+            encoded.push_back(hex[ch >> 4]);
+            encoded.push_back(hex[ch & 0x0f]);
+        }
+    }
+    return encoded;
+}
+
+std::wstring SearchTermForPath(const std::wstring& path) {
+    const auto slash = path.find_last_of(L"\\/");
+    std::wstring name = slash == std::wstring::npos ? path : path.substr(slash + 1);
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    const bool directory = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
+    if (!directory) {
+        const auto dot = name.find_last_of(L'.');
+        if (dot != std::wstring::npos && dot > 0) name.resize(dot);
+    }
+    return name;
 }
 
 std::wstring Quote(const std::wstring& value) {
@@ -111,6 +156,7 @@ public:
         case CommandKind::ExtractHere: return CopyText(L"Extract here", title);
         case CommandKind::ExtractTo: return CopyText(L"Extract to a folder", title);
         case CommandKind::Open: return CopyText(L"Open in Arca", title);
+        case CommandKind::PortaSearch: return CopyText(L"Search this name in Porta", title);
         default: return CopyText(L"Create archive with Arca…", title);
         }
     }
@@ -119,7 +165,7 @@ public:
         return CopyText(exe.empty() ? L"shell32.dll,0" : L"\"" + exe + L"\",0", icon);
     }
     HRESULT STDMETHODCALLTYPE GetToolTip(IShellItemArray*, LPWSTR* tip) override {
-        return CopyText(L"Open or create archives with Arca", tip);
+        return CopyText(kind_ == CommandKind::PortaSearch ? L"Search this file or folder name using Porta's apps, games, tools, recent files and Ocula people results" : L"Open or create archives with Arca", tip);
     }
     HRESULT STDMETHODCALLTYPE GetCanonicalName(GUID* guid) override {
         if (!guid) return E_POINTER;
@@ -134,6 +180,7 @@ public:
         DWORD count = 0;
         HRESULT hr = items->GetCount(&count);
         if (FAILED(hr) || count == 0) return S_OK;
+        if (kind_ == CommandKind::PortaSearch && (count != 1 || !PortaSearchAvailable())) return S_OK;
 
         // These verbs only operate on filesystem paths. Hide them for virtual shell items
         // (Libraries, search results without a backing path, This PC, and similar objects).
@@ -172,6 +219,17 @@ public:
             if (FAILED(hr) || !path) return FAILED(hr) ? hr : E_FAIL;
             paths.emplace_back(path);
             CoTaskMemFree(path);
+        }
+
+        if (kind_ == CommandKind::PortaSearch) {
+            if (paths.size() != 1) return E_INVALIDARG;
+            auto term = SearchTermForPath(paths.front());
+            if (term.empty()) return E_INVALIDARG;
+            auto uri = L"stirling-porta://search?q=" + UrlEncode(term);
+            auto result = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", uri.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+            if (result > 32) return S_OK;
+            DWORD error = GetLastError();
+            return HRESULT_FROM_WIN32(error ? error : ERROR_NO_ASSOCIATION);
         }
 
         auto launch = [&exe](const std::wstring& arguments) -> HRESULT {
