@@ -23,7 +23,7 @@ public static class ArchiveFormats
     /// <summary>True for the formats the reader in this build can open. The rest are recognised so Arca can say so plainly.</summary>
     public static bool CanRead(ArchiveFormat format) => format is
         ArchiveFormat.Zip or ArchiveFormat.SevenZip or ArchiveFormat.Rar4 or ArchiveFormat.Rar5 or ArchiveFormat.Ace or
-        ArchiveFormat.Tar or ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz;
+        ArchiveFormat.Tar or ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz or ArchiveFormat.Iso;
 
     public static string DisplayName(ArchiveFormat format) => format switch
     {
@@ -75,10 +75,14 @@ public static class FormatDetector
         if (head.Length >= 262 && head[257] == 'u' && head[258] == 's' && head[259] == 't' && head[260] == 'a' && head[261] == 'r')
             return ArchiveFormat.Tar;
 
-        // ISO 9660: "CD001" at byte 32769.
+        // ISO 9660: "CD001" at byte 32769. UDF volume descriptor sequences may
+        // begin with BEA01 and identify the filesystem with NSR02/NSR03 in a later sector.
         var iso = ReadAt(stream, 32769, 5);
-        if (iso.Length == 5 && iso[0] == 'C' && iso[1] == 'D' && iso[2] == '0' && iso[3] == '0' && iso[4] == '1')
-            return ArchiveFormat.Iso;
+        if (IsDescriptor(iso, "CD001")) return ArchiveFormat.Iso;
+        for (long offset = 32769 + 2048; offset <= 32769 + 2048 * 31; offset += 2048)
+            if (IsDescriptor(ReadAt(stream, offset, 5), "NSR02") ||
+                IsDescriptor(ReadAt(stream, offset, 5), "NSR03"))
+                return ArchiveFormat.Iso;
 
         // Very old TAR files have no "ustar" marker; trust the extension for those only.
         if (fileName is not null && fileName.EndsWith(".tar", StringComparison.OrdinalIgnoreCase))
@@ -86,6 +90,9 @@ public static class FormatDetector
 
         return ArchiveFormat.Unknown;
     }
+
+    private static bool IsDescriptor(byte[] data, string identifier) =>
+        data.Length == 5 && System.Text.Encoding.ASCII.GetString(data) == identifier;
 
     private static bool StartsWith(byte[] data, params byte[] prefix) => HasAt(data, 0, prefix);
 
