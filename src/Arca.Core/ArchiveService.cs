@@ -313,7 +313,7 @@ public static class ArchiveService
         if (format is ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz or ArchiveFormat.Ace)
         {
             using var stream = OpenWhole(set);
-            using var streamReader = ReaderFactory.Open(stream, readerOptions);
+            using var streamReader = ReaderFactory.OpenReader(stream, readerOptions);
             while (streamReader.MoveToNextEntry())
             {
                 if (!handle(streamReader.Entry, () => streamReader.OpenEntryStream())) break;
@@ -327,13 +327,13 @@ public static class ArchiveService
         if (set.Kind is VolumeKind.Split or VolumeKind.Single)
         {
             using var stream = OpenWhole(set);
-            using var joined = ArchiveFactory.Open(stream, readerOptions);
+            using var joined = ArchiveFactory.OpenArchive(stream, readerOptions);
             Walk(joined, handle);
             return joined.IsSolid;
         }
 
         // RAR volumes and spanned ZIPs: SharpCompress finds the other parts itself from the one it is given.
-        using var archive = ArchiveFactory.Open(set.OpenPath, readerOptions);
+        using var archive = ArchiveFactory.OpenArchive(set.OpenPath, readerOptions);
         Walk(archive, handle);
         return archive.IsSolid;
     }
