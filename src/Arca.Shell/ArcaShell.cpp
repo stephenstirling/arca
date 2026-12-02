@@ -16,7 +16,7 @@ extern "C" HRESULT ArcaCreatePreviewFactory(REFIID iid, void** out);
 extern "C" HRESULT ArcaCreatePropertyFactory(REFIID iid, void** out);
 
 namespace {
-enum class CommandKind { Root, ExtractHere, ExtractTo, Open, Create, PortaSearch };
+enum class CommandKind { Root, ExtractHere, ExtractTo, Open, Create, CreateZip, CreateSevenZip, PortaSearch };
 const CLSID RootId = { 0x71f39f31, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x01} };
 const CLSID HereId = { 0x71f39f32, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x02} };
 const CLSID ToId   = { 0x71f39f33, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x03} };
@@ -26,6 +26,8 @@ const CLSID ThumbnailId = { 0x71f39f36, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4
 const CLSID PreviewId   = { 0x71f39f37, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x07} };
 const CLSID PropertyId  = { 0x71f39f38, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x08} };
 const CLSID PortaSearchId = { 0x71f39f39, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x09} };
+const CLSID CreateZipId = { 0x71f39f40, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x10} };
+const CLSID CreateSevenZipId = { 0x71f39f41, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x11} };
 std::atomic<long> g_objects{0};
 std::atomic<long> g_locks{0};
 
@@ -36,6 +38,8 @@ bool KindForId(REFCLSID id, CommandKind* kind) {
     else if (IsEqualCLSID(id, OpenId)) *kind = CommandKind::Open;
     else if (IsEqualCLSID(id, CreateId)) *kind = CommandKind::Create;
     else if (IsEqualCLSID(id, PortaSearchId)) *kind = CommandKind::PortaSearch;
+    else if (IsEqualCLSID(id, CreateZipId)) *kind = CommandKind::CreateZip;
+    else if (IsEqualCLSID(id, CreateSevenZipId)) *kind = CommandKind::CreateSevenZip;
     else return false;
     return true;
 }
@@ -47,6 +51,8 @@ CLSID IdForKind(CommandKind kind) {
     case CommandKind::ExtractTo: return ToId;
     case CommandKind::Open: return OpenId;
     case CommandKind::PortaSearch: return PortaSearchId;
+    case CommandKind::CreateZip: return CreateZipId;
+    case CommandKind::CreateSevenZip: return CreateSevenZipId;
     default: return CreateId;
     }
 }
@@ -157,6 +163,8 @@ public:
         case CommandKind::ExtractTo: return CopyText(L"Extract to a folder", title);
         case CommandKind::Open: return CopyText(L"Open in Arca", title);
         case CommandKind::PortaSearch: return CopyText(L"Search this name in Porta", title);
+        case CommandKind::CreateZip: return CopyText(L"Create ZIP with Arca", title);
+        case CommandKind::CreateSevenZip: return CopyText(L"Create 7z with Arca", title);
         default: return CopyText(L"Create archive with Arca…", title);
         }
     }
@@ -258,6 +266,8 @@ public:
         switch (kind_) {
         case CommandKind::ExtractHere: args = L"e"; break;
         case CommandKind::ExtractTo: args = L"x"; break;
+        case CommandKind::CreateZip: args = L"zip"; break;
+        case CommandKind::CreateSevenZip: args = L"7z"; break;
         default: args = L"a"; break;
         }
         // CreateProcess rejects command lines over 32,767 characters, so a very large selection goes out in
