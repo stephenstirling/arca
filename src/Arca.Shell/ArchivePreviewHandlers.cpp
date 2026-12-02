@@ -4,12 +4,16 @@
 #include <shobjidl.h>
 #include <thumbcache.h>
 #include <shlwapi.h>
+#include <propsys.h>
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
 #include <cstring>
+#include <cwchar>
+#include <cwctype>
+#include <iterator>
 
 namespace {
 const CLSID ThumbnailId = { 0x71f39f36, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x06} };
@@ -169,7 +173,9 @@ protected:
         stream_ = stream;
         stream_->AddRef();
         path_ = path;
-        info_ = Inspect(stream_, path_);
+        try { info_ = Inspect(stream_, path_); }
+        catch (const std::bad_alloc&) { stream_->Release(); stream_ = nullptr; return E_OUTOFMEMORY; }
+        catch (...) { stream_->Release(); stream_ = nullptr; return E_FAIL; }
         return S_OK;
     }
 };
@@ -192,7 +198,7 @@ public:
     HRESULT STDMETHODCALLTYPE Initialize(LPCWSTR path, DWORD) override {
         if (!path) return E_POINTER;
         IStream* stream = OpenPath(path);
-        if (!stream) return HRESULT_FROM_WIN32(GetLastError());
+        if (!stream) return HRESULT_FROM_WIN32(ERROR_OPEN_FAILED);
         HRESULT hr = SetStream(stream, path); stream->Release(); return hr;
     }
     HRESULT STDMETHODCALLTYPE GetThumbnail(UINT cx, HBITMAP* bitmap, WTS_ALPHATYPE* alpha) override {
@@ -214,8 +220,10 @@ public:
         else if (info_.format == L"7-Zip") background = RGB(42, 112, 91);
         else if (info_.format == L"RAR") background = RGB(137, 76, 48);
         else if (info_.format == L"TAR" || info_.format == L"GZIP" || info_.format == L"BZIP2" || info_.format == L"XZ") background = RGB(104, 76, 143);
-        std::fill_n(static_cast<DWORD*>(pixels), static_cast<size_t>(side) * side, background);
+        DWORD dibColor = (GetRValue(background) << 16) | (GetGValue(background) << 8) | GetBValue(background);
+        std::fill_n(static_cast<DWORD*>(pixels), static_cast<size_t>(side) * side, dibColor);
         HDC dc = CreateCompatibleDC(nullptr);
+        if (!dc) { DeleteObject(image); return E_OUTOFMEMORY; }
         HGDIOBJ old = SelectObject(dc, image);
         RECT rect{ 0, 0, static_cast<LONG>(side), static_cast<LONG>(side) };
         HBRUSH accent = CreateSolidBrush(RGB(240, 190, 76));
