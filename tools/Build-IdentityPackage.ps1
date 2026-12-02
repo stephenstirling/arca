@@ -76,7 +76,7 @@ try {
 
     $verifyDir = Join-Path $env:TEMP ("Arca.Identity.Verify." + [guid]::NewGuid().ToString('N'))
     try {
-        & $makeappx.FullName unpack /p $OutPath /d $verifyDir
+        & $makeappx.FullName unpack /p $OutPath /d $verifyDir /nv
         if ($LASTEXITCODE -ne 0) { throw "MakeAppx could not reopen the generated package ($LASTEXITCODE)." }
         $packedManifest = Join-Path $verifyDir 'AppxManifest.xml'
         if (-not (Test-Path $packedManifest)) {
