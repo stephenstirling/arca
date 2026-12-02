@@ -38,7 +38,11 @@ internal static class Associations
                 changed = true;
             }
             // Explorer caches associations; without this the new entry appears only after sign-out.
-            if (settings.ExplorerMenu) SparsePackage.Register();
+            if (settings.ExplorerMenu)
+            {
+                changed |= SparsePackage.NeedsRegistration;
+                SparsePackage.Register();
+            }
             if (changed) NotifyShell();
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
