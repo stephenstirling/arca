@@ -44,10 +44,13 @@ jobs:
             $pfx = Join-Path $env:RUNNER_TEMP "arca-ci.pfx"
             Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $password | Out-Null
             Export-Certificate -Cert $cert -FilePath (Join-Path $env:RUNNER_TEMP "arca-ci.cer") | Out-Null
+            # signtool verify needs the chain to end in a trusted root; the CI certificate is its own root.
+            $trusted = Import-Certificate -FilePath (Join-Path $env:RUNNER_TEMP "arca-ci.cer") -CertStoreLocation Cert:\LocalMachine\Root
             $env:ARCA_PFX_PASSWORD = "Arca-CI-Only-Temporary"
             ./tools/Build-IdentityPackage.ps1 -Version "0.0.0-ci.1" -ShellDllPath (Join-Path $env:RUNNER_TEMP "arca-build/ArcaShell.dll") -OutPath (Join-Path $env:RUNNER_TEMP "arca-build/Arca.Identity.msix") -PfxPath $pfx
           } finally {
             Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey -ErrorAction SilentlyContinue
+            if ($trusted) { Remove-Item "Cert:\LocalMachine\Root\$($trusted.Thumbprint)" -ErrorAction SilentlyContinue }
             Remove-Item (Join-Path $env:RUNNER_TEMP "arca-ci.pfx") -Force -ErrorAction SilentlyContinue
           }
 
