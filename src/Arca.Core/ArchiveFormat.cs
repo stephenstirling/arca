@@ -64,7 +64,7 @@ public static class FormatDetector
         if (StartsWith(head, 0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C)) return ArchiveFormat.SevenZip;
         if (StartsWith(head, 0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00)) return ArchiveFormat.Rar5;
         if (StartsWith(head, 0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00)) return ArchiveFormat.Rar4;
-        if (StartsWith(head, 0x2A, 0x2A, 0x41, 0x43, 0x45, 0x2A, 0x2A)) return ArchiveFormat.Ace;
+        if (HasAt(head, 7, 0x2A, 0x2A, 0x41, 0x43, 0x45, 0x2A, 0x2A)) return ArchiveFormat.Ace;   // "**ACE**" follows the 7-byte header prefix
         if (StartsWith(head, 0x1F, 0x8B)) return ArchiveFormat.Gzip;
         if (StartsWith(head, 0x42, 0x5A, 0x68)) return ArchiveFormat.Bzip2;
         if (StartsWith(head, 0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00)) return ArchiveFormat.Xz;
@@ -87,11 +87,13 @@ public static class FormatDetector
         return ArchiveFormat.Unknown;
     }
 
-    private static bool StartsWith(byte[] data, params byte[] prefix)
+    private static bool StartsWith(byte[] data, params byte[] prefix) => HasAt(data, 0, prefix);
+
+    private static bool HasAt(byte[] data, int offset, params byte[] bytes)
     {
-        if (data.Length < prefix.Length) return false;
-        for (int i = 0; i < prefix.Length; i++)
-            if (data[i] != prefix[i]) return false;
+        if (data.Length < offset + bytes.Length) return false;
+        for (int i = 0; i < bytes.Length; i++)
+            if (data[offset + i] != bytes[i]) return false;
         return true;
     }
 

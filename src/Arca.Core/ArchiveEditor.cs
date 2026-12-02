@@ -17,6 +17,8 @@ public static class ArchiveEditor
     {
         if (listing.Parts.Count > 1)
             return "Multi-part archives can't be changed. Extract it and make a new archive instead.";
+        if (listing.Format == ArchiveFormat.Zip && listing.ArchivePath.EndsWith(".zipx", StringComparison.OrdinalIgnoreCase))
+            return "ZIPX archives can't be changed. Extract it and make a new archive instead.";
         return listing.Format switch
         {
             ArchiveFormat.Zip or ArchiveFormat.SevenZip or ArchiveFormat.Tar => null,

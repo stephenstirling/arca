@@ -367,7 +367,7 @@ public sealed partial class MainWindow : Window
         if (folder is not null) await CreateArchiveAsync(new List<string> { folder });
     }
 
-    private static readonly CreateFormat[] CreateFormats = { CreateFormat.Zip, CreateFormat.Zipx, CreateFormat.SevenZip, CreateFormat.TarGz, CreateFormat.TarBz2, CreateFormat.Tar };
+    private static readonly CreateFormat[] CreateFormats = { CreateFormat.Zip, CreateFormat.Zipx, CreateFormat.SevenZip, CreateFormat.Rar, CreateFormat.TarGz, CreateFormat.TarBz2, CreateFormat.Tar };
     private static readonly PackLevel[] PackLevels = { PackLevel.Normal, PackLevel.Maximum, PackLevel.Fast, PackLevel.Store };
 
     /// <summary>Asks for a name, format and place, makes the archive, then opens it.</summary>
@@ -399,6 +399,8 @@ public sealed partial class MainWindow : Window
         };
         var volumeSizeBox = new TextBox { Header = "Split into volumes (MB)", PlaceholderText = "Leave blank for one file", Width = 190, IsEnabled = false };
         var volumeHint = new TextBlock { Text = "Available for 7Z. Parts are saved as .001, .002, and so on.", TextWrapping = TextWrapping.Wrap, Opacity = 0.75 };
+        var rarSolidBox = new CheckBox { Content = "Solid RAR archive", IsChecked = true, IsEnabled = false };
+        var rarRecoveryBox = new TextBox { Header = "RAR recovery record (%)", Text = "5", Width = 190, IsEnabled = false };
         var passwordBox = new PasswordBox { Header = "Password (optional)", MinWidth = 200 };
         var repeatBox = new PasswordBox { Header = "Type it again", MinWidth = 200 };
         var passwordHint = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.75 };
@@ -414,6 +416,7 @@ public sealed partial class MainWindow : Window
             volumeSizeBox.IsEnabled = format == CreateFormat.SevenZip;
             if (!volumeSizeBox.IsEnabled) volumeSizeBox.Text = "";
             volumeHint.Opacity = volumeSizeBox.IsEnabled ? 0.75 : 0.4;
+
             UpdatePasswordHint();
         };
         passwordBox.PasswordChanged += (_, _) => UpdatePasswordHint();
@@ -424,7 +427,7 @@ public sealed partial class MainWindow : Window
             bool can = ArchiveWriter.SupportsPassword(format);
             passwordBox.IsEnabled = repeatBox.IsEnabled = can;
             passwordHint.Text = !can
-                ? "TAR archives can't have a password. Choose ZIP or 7Z for one."
+                ? format == CreateFormat.Rar ? "RAR password creation is not enabled yet. This release creates unencrypted RAR5 archives." : "TAR archives cannot have a password. Choose ZIP or 7Z for one."
                 : passwordBox.Password.Length == 0
                     ? "Leave empty for no password."
                     : format == CreateFormat.SevenZip
@@ -461,6 +464,8 @@ public sealed partial class MainWindow : Window
         panel.Children.Add(options);
         panel.Children.Add(volumeSizeBox);
         panel.Children.Add(volumeHint);
+        panel.Children.Add(rarSolidBox);
+        panel.Children.Add(rarRecoveryBox);
         panel.Children.Add(passwords);
         panel.Children.Add(passwordHint);
         panel.Children.Add(new TextBlock { Text = "Save in", Margin = new Thickness(0, 0, 0, -8) });
@@ -485,6 +490,13 @@ public sealed partial class MainWindow : Window
             if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             {
                 problem.Message = "Give the archive a name without \\ / : * ? \" < > or |.";
+                problem.IsOpen = true;
+                args.Cancel = true;
+                return;
+            }
+            if (format == CreateFormat.Rar && (!int.TryParse(rarRecoveryBox.Text, out var recoveryPercent) || recoveryPercent is < 0 or > 100))
+            {
+                problem.Message = "RAR recovery record must be a whole number from 0 to 100 percent.";
                 problem.IsOpen = true;
                 args.Cancel = true;
                 return;
@@ -528,6 +540,8 @@ public sealed partial class MainWindow : Window
             Password = passwordBox.IsEnabled && passwordBox.Password.Length > 0 ? passwordBox.Password : null,
             VolumeSizeBytes = long.TryParse(volumeSizeBox.Text.Trim(), out var volumeMb) && volumeMb > 0
                 ? checked(volumeMb * 1024L * 1024L) : 0,
+            RarSolid = rarSolidBox.IsChecked == true,
+            RarRecoveryRecordPercent = int.TryParse(rarRecoveryBox.Text, out var recoveryPercent) ? recoveryPercent : 5,
         };
         var archiveName = Path.GetFileName(target);
 
@@ -590,7 +604,7 @@ public sealed partial class MainWindow : Window
 
     private static string StripArchiveExtension(string name)
     {
-        foreach (var ext in new[] { ".tar.gz", ".tar.bz2", ".tgz", ".tar", ".zip", ".7z" })
+        foreach (var ext in new[] { ".tar.gz", ".tar.bz2", ".tgz", ".tar", ".zipx", ".zip", ".7z" })
             if (name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) return name[..^ext.Length];
         return name;
     }

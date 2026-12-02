@@ -78,6 +78,8 @@ public sealed class EditingAndExplorerTests : IDisposable
         Assert.Null(ArchiveEditor.WhyNotEditable(zip));
         var tgz = ArchiveService.List(MakeArchive(CreateFormat.TarGz));
         Assert.NotNull(ArchiveEditor.WhyNotEditable(tgz));
+        var zipx = ArchiveService.List(MakeArchive(CreateFormat.Zipx));
+        Assert.NotNull(ArchiveEditor.WhyNotEditable(zipx));
     }
 
     [Fact]
