@@ -44,7 +44,7 @@ jobs:
             $pfx = Join-Path $env:RUNNER_TEMP "arca-ci.pfx"
             Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $password | Out-Null
             $env:ARCA_PFX_PASSWORD = "Arca-CI-Only-Temporary"
-            ./tools/Build-IdentityPackage.ps1 -Version "0.0.0.1" -ShellDllPath (Join-Path $env:RUNNER_TEMP "arca-build/ArcaShell.dll") -OutPath (Join-Path $env:RUNNER_TEMP "arca-build/Arca.Identity.msix") -PfxPath $pfx
+            ./tools/Build-IdentityPackage.ps1 -Version "0.0.0-ci.1" -ShellDllPath (Join-Path $env:RUNNER_TEMP "arca-build/ArcaShell.dll") -OutPath (Join-Path $env:RUNNER_TEMP "arca-build/Arca.Identity.msix") -PfxPath $pfx
           } finally {
             Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey -ErrorAction SilentlyContinue
             Remove-Item (Join-Path $env:RUNNER_TEMP "arca-ci.pfx") -Force -ErrorAction SilentlyContinue
