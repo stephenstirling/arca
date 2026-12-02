@@ -306,16 +306,19 @@ public static class ArchiveWriter
     {
         if (options.Format is CreateFormat.Zip or CreateFormat.Zipx)
         {
-            var zip = new ZipWriterOptions(options.Format == CreateFormat.Zipx ? CompressionType.LZMA : options.Level == PackLevel.Store ? CompressionType.None : CompressionType.Deflate)
+            var compressionType = options.Format == CreateFormat.Zipx
+                ? CompressionType.LZMA
+                : options.Level == PackLevel.Store ? CompressionType.None : CompressionType.Deflate;
+            var zip = new ZipWriterOptions(compressionType) { UseZip64 = true };
+            if (compressionType == CompressionType.Deflate)
             {
-                UseZip64 = true,
-                DeflateCompressionLevel = options.Level switch
+                zip.CompressionLevel = (int)(options.Level switch
                 {
                     PackLevel.Fast => SharpCompress.Compressors.Deflate.CompressionLevel.BestSpeed,
                     PackLevel.Maximum => SharpCompress.Compressors.Deflate.CompressionLevel.BestCompression,
                     _ => SharpCompress.Compressors.Deflate.CompressionLevel.Default,
-                },
-            };
+                });
+            }
             return new ZipWriter(output, zip);
         }
 
