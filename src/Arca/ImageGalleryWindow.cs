@@ -22,7 +22,7 @@ public sealed class ImageGalleryWindow : Window
         Title = "Image preview - Arca";
         ExtendsContentIntoTitleBar = false;
 
-        var root = new Grid { Padding = new Thickness(16), ColumnSpacing = 16, RowSpacing = 12 };
+        var root = new Grid { Margin = new Thickness(16), ColumnSpacing = 16, RowSpacing = 12 };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -57,7 +57,7 @@ public sealed class ImageGalleryWindow : Window
         foreach (var path in _files)
         {
             var thumbnail = new BitmapImage { DecodePixelWidth = 144, DecodePixelHeight = 144 };
-            thumbnail.UriSource = new Uri(path);
+            thumbnail.UriSource = new Uri(path, UriKind.Absolute);
             var image = new Image { Source = thumbnail, Width = 144, Height = 96, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform };
             var button = new Button { Content = image, HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(4) };
             var selectedPath = path;
@@ -79,7 +79,7 @@ public sealed class ImageGalleryWindow : Window
         if (_files.Count == 0) return;
         _index = (index + _files.Count) % _files.Count;
         var bitmap = new BitmapImage { DecodePixelWidth = 4096, DecodePixelHeight = 4096 };
-        bitmap.UriSource = new Uri(_files[_index]);
+        bitmap.UriSource = new Uri(_files[_index], UriKind.Absolute);
         _preview.Source = bitmap;
         _caption.Text = $"{Path.GetFileName(_files[_index])}   ·   {_index + 1} of {_files.Count}";
     }
