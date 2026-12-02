@@ -1,0 +1,62 @@
+param(
+    [Parameter(Mandatory)] [string] $PackagePath,
+    [Parameter(Mandatory)] [string] $ExternalLocation,
+    [Parameter(Mandatory)] [string] $CertificatePath
+)
+
+$ErrorActionPreference = 'Stop'
+$packageName = 'StephenStirling.Arca'
+$package = (Resolve-Path $PackagePath).Path
+$external = (Resolve-Path $ExternalLocation).Path
+$upgrade = Join-Path $env:RUNNER_TEMP 'arca-versioned-upgrade-smoke'
+$certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($CertificatePath)
+$thumbprint = $certificate.Thumbprint
+$trusted = Get-ChildItem Cert:\CurrentUser\TrustedPeople | Where-Object Thumbprint -eq $thumbprint
+$existing = Get-AppxPackage -Name $packageName
+if ($existing) {
+    $certificate.Dispose()
+    throw "Refusing to disturb an existing $packageName package registration."
+}
+
+$importedByTest = $false
+try {
+    if (-not $trusted) {
+        Import-Certificate -FilePath $CertificatePath -CertStoreLocation Cert:\CurrentUser\TrustedPeople | Out-Null
+        $importedByTest = $true
+    }
+
+    Write-Host 'Registering sparse package against the first install directory...'
+    Add-AppxPackage -Path $package -ExternalLocation $external -ForceUpdateFromAnyVersion
+    $registered = Get-AppxPackage -Name $packageName
+    if (-not $registered) { throw 'Package was not registered at the first install location.' }
+    if ([IO.Path]::GetFullPath($registered.InstallLocation).TrimEnd('\') -ne $external.TrimEnd('\')) {
+        throw "Package location mismatch after first registration: '$($registered.InstallLocation)'"
+    }
+
+    Write-Host 'Simulating an Integra versioned-folder update...'
+    if (Test-Path $upgrade) { Remove-Item $upgrade -Recurse -Force }
+    Copy-Item $external $upgrade -Recurse
+    $updatedPackage = Join-Path $upgrade (Split-Path $package -Leaf)
+    Add-AppxPackage -Path $updatedPackage -ExternalLocation $upgrade -ForceUpdateFromAnyVersion
+    $updated = Get-AppxPackage -Name $packageName
+    if (-not $updated) { throw 'Package disappeared during the versioned-folder update.' }
+    if ([IO.Path]::GetFullPath($updated.InstallLocation).TrimEnd('\') -ne [IO.Path]::GetFullPath($upgrade).TrimEnd('\')) {
+        throw "Package did not move to the updated install directory: '$($updated.InstallLocation)'"
+    }
+
+    Write-Host 'Unregistering the sparse package...'
+    Remove-AppxPackage -Package $updated.PackageFullName
+    if (Get-AppxPackage -Name $packageName) { throw 'Package remains registered after unregistration.' }
+
+    Write-Host 'PASS: first registration, versioned-folder update, and clean unregistration.'
+}
+finally {
+    Get-AppxPackage -Name $packageName | Remove-AppxPackage -ErrorAction SilentlyContinue
+    if ($importedByTest) {
+        Get-ChildItem Cert:\CurrentUser\TrustedPeople |
+            Where-Object Thumbprint -eq $thumbprint |
+            Remove-Item -ErrorAction SilentlyContinue
+    }
+    if (Test-Path $upgrade) { Remove-Item $upgrade -Recurse -Force -ErrorAction SilentlyContinue }
+    $certificate.Dispose()
+}
