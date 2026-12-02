@@ -108,7 +108,7 @@ public:
     }
     HRESULT STDMETHODCALLTYPE GetIcon(IShellItemArray*, LPWSTR* icon) override {
         auto exe = ReadArcaPath();
-        return CopyText(exe.empty() ? L"shell32.dll,0" : L"\\"" + exe + L"\\",0", icon);
+        return CopyText(exe.empty() ? L"shell32.dll,0" : L"\\\"" + exe + L"\\",0", icon);
     }
     HRESULT STDMETHODCALLTYPE GetToolTip(IShellItemArray*, LPWSTR* tip) override {
         return CopyText(L"Open or create archives with Arca", tip);
