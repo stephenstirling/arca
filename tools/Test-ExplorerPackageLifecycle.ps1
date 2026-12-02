@@ -8,6 +8,11 @@ $ErrorActionPreference = 'Stop'
 $packageName = 'StephenStirling.Arca'
 $package = (Resolve-Path $PackagePath).Path
 $external = (Resolve-Path $ExternalLocation).Path
+foreach ($required in @('Arca.exe', 'ArcaShell.dll', 'Assets/Arca.png')) {
+    if (-not (Test-Path (Join-Path $external $required))) {
+        throw "Sparse package external content is missing: $required"
+    }
+}
 $upgrade = Join-Path $env:RUNNER_TEMP 'arca-versioned-upgrade-smoke'
 $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($CertificatePath)
 $thumbprint = $certificate.Thumbprint
