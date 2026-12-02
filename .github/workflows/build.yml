@@ -27,7 +27,7 @@ jobs:
       - name: Build native Explorer extension
         run: msbuild src/Arca.Shell/ArcaShell.vcxproj /m /p:Configuration=Release /p:Platform=x64 "/p:OutDir=${{ runner.temp }}/arca-build/"
 
-      # 7z and password-protected archives need 7-Zip beside Arca.exe, and its licence needs its License.txt there too.
+      # Ship 7-Zip, its licence, and the native Windows 11 Explorer command server beside Arca.exe.
       - name: Check 7-Zip is included
         shell: pwsh
         run: |
