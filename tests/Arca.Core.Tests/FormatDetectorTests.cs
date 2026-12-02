@@ -17,6 +17,7 @@ public class FormatDetectorTests
     [InlineData(new byte[] { 0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0, 4 }, ArchiveFormat.SevenZip)]
     [InlineData(new byte[] { 0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00, 0xCF }, ArchiveFormat.Rar4)]
     [InlineData(new byte[] { 0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00 }, ArchiveFormat.Rar5)]
+    [InlineData(new byte[] { 0x2A, 0x2A, 0x41, 0x43, 0x45, 0x2A, 0x2A, 0x00 }, ArchiveFormat.Ace)]
     [InlineData(new byte[] { 0x1F, 0x8B, 0x08, 0 }, ArchiveFormat.Gzip)]
     [InlineData(new byte[] { 0x42, 0x5A, 0x68, 0x39 }, ArchiveFormat.Bzip2)]
     [InlineData(new byte[] { 0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00 }, ArchiveFormat.Xz)]
@@ -67,6 +68,7 @@ public class FormatDetectorTests
     public void Reader_support_matches_what_the_service_can_open()
     {
         Assert.True(ArchiveFormats.CanRead(ArchiveFormat.Rar5));
+        Assert.True(ArchiveFormats.CanRead(ArchiveFormat.Ace));
         Assert.True(ArchiveFormats.CanRead(ArchiveFormat.SevenZip));
         Assert.False(ArchiveFormats.CanRead(ArchiveFormat.Zstd));
         Assert.False(ArchiveFormats.CanRead(ArchiveFormat.Unknown));
