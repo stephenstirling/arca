@@ -383,7 +383,7 @@ public sealed partial class MainWindow : Window
             SelectedIndex = 0,
             MinWidth = 170,
         };
-        var volumeSizeBox = new TextBox { Header = "Split into volumes (MB)", PlaceholderText = "Leave blank for one file", Width = 190 };
+        var volumeSizeBox = new TextBox { Header = "Split into volumes (MB)", PlaceholderText = "Leave blank for one file", Width = 190, IsEnabled = false };
         var volumeHint = new TextBlock { Text = "Available for 7Z. Parts are saved as .001, .002, and so on.", TextWrapping = TextWrapping.Wrap, Opacity = 0.75 };
         var passwordBox = new PasswordBox { Header = "Password (optional)", MinWidth = 200 };
         var repeatBox = new PasswordBox { Header = "Type it again", MinWidth = 200 };
