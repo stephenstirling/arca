@@ -38,6 +38,7 @@
               <com:Class Id="71F39F35-2A4B-4B8C-916E-7C3B4A881105" Path="ArcaShell.dll" ThreadingModel="STA" />
               <com:Class Id="71F39F36-2A4B-4B8C-916E-7C3B4A881106" Path="ArcaShell.dll" ThreadingModel="STA" />
               <com:Class Id="71F39F37-2A4B-4B8C-916E-7C3B4A881107" Path="ArcaShell.dll" ThreadingModel="STA" />
+              <com:Class Id="71F39F38-2A4B-4B8C-916E-7C3B4A881108" Path="ArcaShell.dll" ThreadingModel="Both" />
             </com:SurrogateServer>
           </com:ComServer>
         </com:Extension>
@@ -76,6 +77,7 @@
             </uap:SupportedFileTypes>
             <desktop2:ThumbnailHandler Clsid="71F39F36-2A4B-4B8C-916E-7C3B4A881106" />
             <desktop2:DesktopPreviewHandler Clsid="71F39F37-2A4B-4B8C-916E-7C3B4A881107" />
+            <desktop2:DesktopPropertyHandler Clsid="71F39F38-2A4B-4B8C-916E-7C3B4A881108" EnableShareDenyNone="true" />
           </uap3:FileTypeAssociation>
         </uap:Extension>
       </Extensions>
