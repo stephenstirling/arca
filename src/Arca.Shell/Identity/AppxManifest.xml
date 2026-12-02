@@ -57,6 +57,7 @@
             <desktop5:ItemType Type=".tbz2"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
             <desktop5:ItemType Type=".xz"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
             <desktop5:ItemType Type=".txz"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".iso"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
             <desktop5:ItemType Type="*"><desktop5:Verb Id="ArcaCreateArchive" Clsid="71F39F35-2A4B-4B8C-916E-7C3B4A881105" /></desktop5:ItemType>
             <desktop5:ItemType Type="Directory"><desktop5:Verb Id="ArcaCreateArchive" Clsid="71F39F35-2A4B-4B8C-916E-7C3B4A881105" /></desktop5:ItemType>
           </desktop4:FileExplorerContextMenus>
@@ -77,6 +78,7 @@
               <uap:FileType>.tbz2</uap:FileType>
               <uap:FileType>.xz</uap:FileType>
               <uap:FileType>.txz</uap:FileType>
+              <uap:FileType>.iso</uap:FileType>
               <uap:FileType>.001</uap:FileType>
             </uap:SupportedFileTypes>
             <desktop2:ThumbnailHandler Clsid="71F39F36-2A4B-4B8C-916E-7C3B4A881106" />
