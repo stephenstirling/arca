@@ -18,6 +18,13 @@ public static class FileAssociations
     public const string ApplicationKey = @"Software\Classes\Applications\" + ExeName;
     public const string CapabilitiesKey = @"Software\Arca\Capabilities";
     public const string RegisteredApplicationsKey = @"Software\RegisteredApplications";
+    public const string ShellExecutableKey = @"Software\Arca\Shell";
+    public const string ShellClsidRoot = @"Software\Classes\CLSID\";
+    public const string RootCommandClsid = "{71F39F31-2A4B-4B8C-916E-7C3B4A881101}";
+    public const string ExtractHereClsid = "{71F39F32-2A4B-4B8C-916E-7C3B4A881102}";
+    public const string ExtractToClsid = "{71F39F33-2A4B-4B8C-916E-7C3B4A881103}";
+    public const string OpenClsid = "{71F39F34-2A4B-4B8C-916E-7C3B4A881104}";
+    public const string CreateClsid = "{71F39F35-2A4B-4B8C-916E-7C3B4A881105}";
 
     /// <summary>Only formats <see cref="ArchiveFormats.CanRead"/> accepts: offering Arca for a file it then refuses would be worse than not offering it.</summary>
     public static readonly IReadOnlyList<string> Extensions =
