@@ -67,7 +67,8 @@ public static class Volumes
             // "report.2024" is a name ending in digits, not a piece of a split archive.
             if (parts.Count == 0)
             {
-                if (!HasPartAfter(Part, 1, 9_999)) return Single(full);
+                // Exclude the file being opened: an ordinary name such as report.2024 must not count itself as a later volume.
+                if (!HasPartAfter(Part, 1, 9_999, full)) return Single(full);
                 throw new MissingPartException(Path.GetFileName(Part(1)));
             }
             EnsureNoGap(Part, parts.Count + 1, 9_999);
@@ -126,14 +127,16 @@ public static class Volumes
     }
 
     /// <summary>Checks for any later numbered part after the first gap, including when the first volume was opened.</summary>
-    private static bool HasPartAfter(Func<int, string> part, int first, int max)
+    private static bool HasPartAfter(Func<int, string> part, int first, int max, string? excludePath = null)
     {
         var directory = Path.GetDirectoryName(part(first))!;
         var names = Directory.EnumerateFiles(directory)
             .Select(Path.GetFileName)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         for (int i = first; i <= max; i++)
-            if (names.Contains(Path.GetFileName(part(i)))) return true;
+            if (names.Contains(Path.GetFileName(part(i))) &&
+                (excludePath is null || !string.Equals(Path.GetFullPath(part(i)), Path.GetFullPath(excludePath), StringComparison.OrdinalIgnoreCase)))
+                return true;
         return false;
     }
 
