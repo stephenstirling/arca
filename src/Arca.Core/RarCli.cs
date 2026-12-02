@@ -54,7 +54,7 @@ internal static class RarCli
             "-y",
         };
         if (options.RarSolid) args.Add("-s");
-        if (options.RarRecoveryRecordPercent > 0) args.Add("-rr" + options.RarRecoveryRecordPercent + "p");
+        if (options.RarRecoveryRecordPercent > 0) args.Add("-rr" + options.RarRecoveryRecordPercent.ToString(System.Globalization.CultureInfo.InvariantCulture));
         args.Add(archive);
         args.Add("@" + listFile);
         return args;
@@ -63,7 +63,6 @@ internal static class RarCli
     public static string Create(
         string exe,
         string target,
-        string temporaryPath,
         CreateOptions options,
         IReadOnlyList<(string File, string EntryName)> plan,
         CreateResult result,
@@ -142,23 +141,25 @@ internal static class RarCli
             catch (System.ComponentModel.Win32Exception) { }
         });
 
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        process.WaitForExit();
-        var output = stdout.GetAwaiter().GetResult();
-        var error = stderr.GetAwaiter().GetResult();
-        cancellationToken.ThrowIfCancellationRequested();
-
-        foreach (Match match in Percent.Matches(output))
+        var error = process.StandardError.ReadToEndAsync();
+        string? line;
+        while ((line = process.StandardOutput.ReadLine()) is not null)
         {
-            var percent = Math.Clamp(int.Parse(match.Groups["percent"].Value, System.Globalization.CultureInfo.InvariantCulture), 0, 100);
-            progress?.Report(new ExtractProgress("", result.FilesAdded, totalBytes * percent / 100));
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (Match match in Percent.Matches(line))
+            {
+                var percent = Math.Clamp(int.Parse(match.Groups["percent"].Value, System.Globalization.CultureInfo.InvariantCulture), 0, 100);
+                progress?.Report(new ExtractProgress("", result.FilesAdded, totalBytes * percent / 100));
+            }
         }
+        process.WaitForExit();
+        var errorText = error.GetAwaiter().GetResult();
+        cancellationToken.ThrowIfCancellationRequested();
 
         // RAR returns 1 for a warning, including files it could not read. Do not silently report a complete archive.
         if (process.ExitCode != 0)
             throw new IOException("RAR could not create the archive" +
-                (error.Length > 0 ? ": " + error.Trim() : $" (exit code {process.ExitCode})."));
+                (errorText.Length > 0 ? ": " + errorText.Trim() : $" (exit code {process.ExitCode})."));
     }
 
     private static long SafeLength(string file)
