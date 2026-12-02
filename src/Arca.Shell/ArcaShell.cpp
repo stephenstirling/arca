@@ -168,8 +168,7 @@ public:
 
         auto launch = [&exe](const std::wstring& arguments) -> HRESULT {
             std::wstring command = Quote(exe) + L" " + arguments;
-            std::vector<wchar_t> mutableCommand(command.begin(), command.end());
-            mutableCommand.push_back(L'\\0');
+            std::vector<wchar_t> mutableCommand(command.c_str(), command.c_str() + command.size() + 1);
             STARTUPINFOW startup{}; startup.cb = sizeof(startup);
             PROCESS_INFORMATION process{};
             if (!CreateProcessW(exe.c_str(), mutableCommand.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process))
@@ -195,7 +194,19 @@ public:
         case CommandKind::ExtractTo: args = L"x"; break;
         default: args = L"a"; break;
         }
-        for (const auto& path : paths) args += L" " + Quote(path);
+        // CreateProcess rejects command lines over 32,767 characters, so a very large selection goes out in
+        // several launches; Arca gathers the paths from each launch into one window.
+        const size_t maxArguments = 30000;
+        const std::wstring verb = args;
+        for (const auto& path : paths) {
+            auto quoted = Quote(path);
+            if (args.size() > verb.size() && args.size() + 1 + quoted.size() > maxArguments) {
+                hr = launch(args);
+                if (FAILED(hr)) return hr;
+                args = verb;
+            }
+            args += L" " + quoted;
+        }
         return launch(args);
     }
     HRESULT STDMETHODCALLTYPE GetFlags(EXPCMDFLAGS* flags) override {

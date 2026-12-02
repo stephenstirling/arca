@@ -22,13 +22,23 @@ internal static class Associations
             var plan = FileAssociations.Plan(exe).ToList();
             if (settings.ExplorerMenu)
             {
-                changed = RemoveLegacyExplorerMenu();
                 plan.Add(new RegistryEntry(FileAssociations.ShellExecutableKey, "Executable", exe));
+                // The registry menu stays until the modern one is in place, so the right-click menu never disappears
+                // for someone who hasn't trusted the certificate (or runs a build without the identity package).
+                var alreadyRegistered = SparsePackage.IsRegisteredHere;
+                if (SparsePackage.EnsureRegistered())
+                {
+                    changed = RemoveLegacyExplorerMenu() | !alreadyRegistered;
+                }
+                else
+                {
+                    plan.AddRange(FileAssociations.ContextMenuPlan(exe));
+                }
             }
             else
             {
                 changed = RemoveExplorerMenu();
-                SparsePackage.Unregister();
+                if (SparsePackage.HasRegistrationMarker) SparsePackage.Unregister();
             }
             foreach (var entry in plan)
             {
@@ -38,11 +48,6 @@ internal static class Associations
                 changed = true;
             }
             // Explorer caches associations; without this the new entry appears only after sign-out.
-            if (settings.ExplorerMenu)
-            {
-                changed |= SparsePackage.NeedsRegistration;
-                SparsePackage.Register();
-            }
             if (changed) NotifyShell();
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)

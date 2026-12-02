@@ -12,7 +12,7 @@ if (-not (Test-Path $ShellDllPath)) { throw "Native shell extension not found: $
 if (-not (Test-Path $PfxPath)) { throw "Signing certificate not found: $PfxPath" }
 
 # MSIX versions are four numeric components. Use the numeric prerelease suffix as the revision.
-if ($Version -notmatch '^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?
+if ($Version -notmatch '^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$') {
     throw "Version '$Version' cannot be represented as an MSIX version."
 }
 $major, $minor, $patch = $Matches[1], $Matches[2], $Matches[3]
@@ -90,54 +90,6 @@ try {
     }
 
     Write-Host "Created and verified signed sparse identity package: $OutPath (version $packageVersion)"
-}
-finally {
-    Remove-Item $payload -Recurse -Force -ErrorAction SilentlyContinue
-}
-) {
-    throw "Version '$Version' cannot be represented as an MSIX version."
-}
-$major, $minor, $patch = $Matches[1], $Matches[2], $Matches[3]
-$revision = 0
-if ($Version -match '-[0-9A-Za-z.-]*\.(\d+)$') { $revision = [int]$Matches[1] }
-$packageVersion = "$major.$minor.$patch.$revision"
-
-$repo = Split-Path -Parent $PSScriptRoot
-$manifestSource = Join-Path $repo 'src/Arca.Shell/Identity/AppxManifest.xml'
-$logoSource = Join-Path $repo 'src/Arca/Assets/Arca.png'
-$payload = Join-Path $env:TEMP ("Arca.Identity." + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Force (Join-Path $payload 'Assets') | Out-Null
-try {
-    [xml]$manifest = Get-Content $manifestSource -Raw
-    $identity = $manifest.SelectSingleNode("/*[local-name()='Package']/*[local-name()='Identity']")
-    if (-not $identity) { throw 'The sparse package manifest has no Identity element.' }
-    $identity.SetAttribute('Version', $packageVersion)
-    $manifest.Save((Join-Path $payload 'AppxManifest.xml'))
-    Copy-Item $ShellDllPath (Join-Path $payload 'ArcaShell.dll')
-    Copy-Item $logoSource (Join-Path $payload 'Assets/Arca.png')
-
-    $kit = Join-Path "${env:ProgramFiles(x86)}" 'Windows Kits/10/bin'
-    $makeappx = Get-ChildItem $kit -Filter makeappx.exe -Recurse -ErrorAction SilentlyContinue |
-        Where-Object FullName -Match '[\\/]x64[\\/]makeappx\.exe$' |
-        Sort-Object { [version]($_.FullName -replace '.*\\bin\\(\d+\.\d+\.\d+\.\d+)\\.*', '$1') } -Descending |
-        Select-Object -First 1
-    if (-not $makeappx) { throw 'makeappx.exe not found. Install the Windows 10/11 SDK.' }
-
-    New-Item -ItemType Directory -Force (Split-Path -Parent $OutPath) | Out-Null
-    if (Test-Path $OutPath) { Remove-Item $OutPath -Force }
-    & $makeappx.FullName pack /d $payload /p $OutPath /o
-    if ($LASTEXITCODE -ne 0) { throw "MakeAppx failed ($LASTEXITCODE)." }
-
-    $signtool = Get-ChildItem $kit -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue |
-        Where-Object FullName -Match '[\\/]x64[\\/]signtool\.exe$' |
-        Sort-Object { [version]($_.FullName -replace '.*\\bin\\(\d+\.\d+\.\d+\.\d+)\\.*', '$1') } -Descending |
-        Select-Object -First 1
-    if (-not $signtool) { throw 'signtool.exe not found. Install the Windows 10/11 SDK.' }
-
-    & $signtool.FullName sign /fd SHA256 /f $PfxPath /p $env:ARCA_PFX_PASSWORD /tr $TimestampUrl /td SHA256 /d 'Arca Windows 11 Explorer integration' $OutPath
-    if ($LASTEXITCODE -ne 0) { throw "Signing Arca.Identity.msix failed ($LASTEXITCODE)." }
-
-    Write-Host "Created signed sparse identity package: $OutPath (version $packageVersion)"
 }
 finally {
     Remove-Item $payload -Recurse -Force -ErrorAction SilentlyContinue

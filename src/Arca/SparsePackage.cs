@@ -12,16 +12,30 @@ internal static class SparsePackage
 
     public static bool HasIdentityPackage => File.Exists(Path.Combine(AppContext.BaseDirectory, "Arca.Identity.msix"));
 
-    public static bool NeedsRegistration
+    private static string MarkerPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arca", "explorer-location.txt");
+
+    public static bool HasRegistrationMarker => File.Exists(MarkerPath);
+
+    /// <summary>True when the package was registered against the folder this Arca runs from (cheap: reads a marker file, starts no process).</summary>
+    public static bool IsRegisteredHere
     {
         get
         {
-            if (!HasIdentityPackage || !IsSigningCertificateTrusted()) return false;
-            var marker = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arca", "explorer-location.txt");
             var external = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
-            try { return !File.Exists(marker) || !string.Equals(File.ReadAllText(marker).Trim(), external, StringComparison.OrdinalIgnoreCase); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
+            try { return File.Exists(MarkerPath) && string.Equals(File.ReadAllText(MarkerPath).Trim(), external, StringComparison.OrdinalIgnoreCase); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
         }
+    }
+
+    /// <summary>
+    /// True when the modern menu is registered for this copy of Arca. Starts PowerShell only when it has to register:
+    /// a package and a trusted certificate are present and the registration doesn't already point here.
+    /// False means the caller should keep the registry-based menu.
+    /// </summary>
+    public static bool EnsureRegistered()
+    {
+        if (!HasIdentityPackage || !IsSigningCertificateTrusted()) return false;
+        return IsRegisteredHere || Register();
     }
 
     public static bool Register()
@@ -34,7 +48,7 @@ internal static class SparsePackage
             return false;
         }
         var external = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
-        var marker = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arca", "explorer-location.txt");
+        var marker = MarkerPath;
         var script = "$ErrorActionPreference = 'Stop'; " +
             "$package = Get-AppxPackage -Name '" + PackageName + "'; " +
             "$marker = '" + Escape(marker) + "'; " +
@@ -47,7 +61,7 @@ internal static class SparsePackage
 
     public static bool Unregister()
     {
-        var marker = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arca", "explorer-location.txt");
+        var marker = MarkerPath;
         var script = "$ErrorActionPreference = 'Stop'; Get-AppxPackage -Name '" + PackageName + "' | Remove-AppxPackage -ErrorAction SilentlyContinue; Remove-Item '" + Escape(marker) + "' -Force -ErrorAction SilentlyContinue";
         return RunPowerShell(script, "unregister");
     }
@@ -69,6 +83,9 @@ internal static class SparsePackage
             return false;
         }
     }
+
+    /// <summary>Milliseconds. Registering a package normally takes a few seconds; a hung call must not block the background task forever.</summary>
+    private const int PowerShellTimeout = 120_000;
 
     private static bool RunPowerShell(string script, string operation)
     {
@@ -94,7 +111,12 @@ internal static class SparsePackage
             if (process is null) throw new InvalidOperationException("PowerShell did not start.");
             var outputTask = process.StandardOutput.ReadToEndAsync();
             var errorTask = process.StandardError.ReadToEndAsync();
-            process.WaitForExit();
+            if (!process.WaitForExit(PowerShellTimeout))
+            {
+                try { process.Kill(entireProcessTree: true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                Log($"Could not {operation} the Windows 11 context menu: PowerShell did not finish within {PowerShellTimeout / 1000} seconds.");
+                return false;
+            }
             var output = outputTask.GetAwaiter().GetResult();
             var error = errorTask.GetAwaiter().GetResult();
             if (process.ExitCode == 0) return true;
