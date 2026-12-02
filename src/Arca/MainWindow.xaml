@@ -258,7 +258,7 @@
                             </ListView.ItemContainerStyle>
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="local:EntryRow">
-                                    <Grid ColumnSpacing="24" ToolTipService.ToolTip="{x:Bind ToolTip}">
+                                    <Grid ColumnSpacing="24" ToolTipService.ToolTip="{x:Bind ToolTip}" AllowDrop="True" DragOver="EntryRow_DragOver" Drop="EntryRow_Drop">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" MinWidth="220" />
                                             <ColumnDefinition Width="110" />
