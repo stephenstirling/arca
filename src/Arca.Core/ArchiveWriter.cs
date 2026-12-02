@@ -128,8 +128,8 @@ public static class ArchiveWriter
         bool encrypted = !string.IsNullOrEmpty(options.Password);
         if (options.VolumeSizeBytes < 0)
             throw new ArgumentOutOfRangeException(nameof(options), "Volume size cannot be negative.");
-        if (options.VolumeSizeBytes > 0 && options.Format is not (CreateFormat.SevenZip or CreateFormat.Rar))
-            throw new ArgumentException("Split volumes are currently supported for 7Z and RAR archives only.", nameof(options));
+        if (options.VolumeSizeBytes > 0 && options.Format != CreateFormat.SevenZip)
+            throw new ArgumentException("Split volumes are currently supported for 7Z archives only; RAR volume support is planned separately.", nameof(options));
         if (options.VolumeSizeBytes > 0 && options.VolumeSizeBytes < 1024 * 1024)
             throw new ArgumentException("Choose a volume size of at least 1 MB.", nameof(options));
         if (options.RarRecoveryRecordPercent is < 0 or > 100)
@@ -155,7 +155,7 @@ public static class ArchiveWriter
         {
             if (options.Format == CreateFormat.Rar)
             {
-                result.ArchivePath = RarCli.Create(options.RarPath ?? RarCli.FindExecutable(), target, temp, options, plan, result, progress, cancellationToken);
+                result.ArchivePath = RarCli.Create(options.RarPath ?? RarCli.FindExecutable(), target, options, plan, result, progress, cancellationToken);
                 return result;
             }
 
