@@ -98,7 +98,7 @@ if ($PfxPath) {
 }
 
 if ($PfxPath) {
-    ./Build-IdentityPackage.ps1 -Version $Version -ShellDllPath (Join-Path $stage 'ArcaShell.dll') -OutPath (Join-Path $stage 'Arca.Identity.msix') -PfxPath $PfxPath -TimestampUrl $TimestampUrl
+    & (Join-Path $PSScriptRoot 'Build-IdentityPackage.ps1') -Version $Version -ShellDllPath (Join-Path $stage 'ArcaShell.dll') -OutPath (Join-Path $stage 'Arca.Identity.msix') -PfxPath $PfxPath -TimestampUrl $TimestampUrl
 } else {
     Write-Host '== No signing certificate: skipping the sparse identity package (modern Explorer integration requires a trusted signature)'
 }
