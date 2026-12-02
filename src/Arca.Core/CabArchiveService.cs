@@ -21,6 +21,7 @@ internal static class CabArchiveService
 
     internal static ArchiveListing List(string archivePath, SafetyLimits limits)
     {
+        archivePath = Path.GetFullPath(archivePath);
         var entries = ReadEntries(archivePath, limits.MaxEntries, out var tooMany);
         var warnings = new List<ArchiveWarning>();
         if (tooMany)
@@ -61,6 +62,7 @@ internal static class CabArchiveService
         string archivePath, string destinationFolder, ExtractOptions options,
         IProgress<ExtractProgress>? progress, CancellationToken cancellationToken)
     {
+        archivePath = Path.GetFullPath(archivePath);
         var entries = ReadEntries(archivePath, options.Limits.MaxEntries, out var tooMany);
         var archiveLength = new FileInfo(archivePath).Length;
         var root = Path.GetFullPath(destinationFolder);
@@ -183,6 +185,7 @@ internal static class CabArchiveService
         string archivePath, IProgress<ExtractProgress>? progress,
         CancellationToken cancellationToken, SafetyLimits limits)
     {
+        archivePath = Path.GetFullPath(archivePath);
         var entries = ReadEntries(archivePath, limits.MaxEntries, out var tooMany);
         var archiveLength = new FileInfo(archivePath).Length;
         var result = new TestResult();
