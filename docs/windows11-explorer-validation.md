@@ -38,6 +38,23 @@ Use a disposable test folder containing:
 | Normal non-archive file | Right-click | No archive-only Arca submenu is shown |
 | Virtual shell item | Right-click | Arca commands remain hidden |
 
+## Archive thumbnails and Preview pane
+
+Use a folder containing valid ZIP, 7z, RAR, and TAR-family archives, plus a truncated ZIP and a normal non-archive file renamed with an archive extension.
+
+| Selection | Explorer view | Expected result |
+|---|---|---|
+| ZIP, 7z, RAR, or TAR archive | Medium, large, or extra-large icons | Arca thumbnail shows a format-specific tile |
+| ZIP archive | Preview pane | Format, size, entry count, file/folder counts, encryption detection, volume status, and an explicit not-tested integrity status |
+| ZIP64 archive | Preview pane | Entry count is marked as 65,535+ when the classic ZIP count is saturated |
+| Split ZIP archive | Preview pane on final volume | Multipart status is detected from ZIP end-of-central-directory metadata |
+| .7z.001 or .partNN.rar | Preview pane | Multipart status is detected from the volume filename |
+| Truncated or malformed archive | Preview pane | A short, safe diagnostic is shown; Explorer remains responsive |
+| Normal file renamed to .zip | Preview pane | Header is reported as unrecognized; no extraction or execution occurs |
+
+The native handler reads only a bounded header and, for ZIP, a bounded central-directory region. It never extracts archive entries. ZIP entry counts and encryption are reported only when the central directory can be parsed; other formats explicitly report unavailable metadata rather than guessing. Integrity is never claimed without a full test in Arca.
+
+Interactive validation is required on Windows 11. Confirm both thumbnail and Preview pane behavior after package registration, after an Integra versioned update, and after unregistering the package. Also confirm that turning off the existing Explorer integration setting removes the handlers after the package is unregistered.
 ## Update and removal checks
 
 1. Install or extract Arca into version folder A and enable the modern Explorer menu.
