@@ -1,0 +1,361 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <shobjidl.h>
+#include <thumbcache.h>
+#include <shlwapi.h>
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <string>
+#include <vector>
+#include <cstring>
+
+namespace {
+const CLSID ThumbnailId = { 0x71f39f36, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x06} };
+const CLSID PreviewId   = { 0x71f39f37, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x07} };
+std::atomic<long> g_objects{0};
+std::atomic<long> g_locks{0};
+
+struct ArchiveInfo {
+    std::wstring format = L"Unknown archive";
+    std::wstring extension = L"ARCHIVE";
+    std::wstring size = L"Unknown";
+    std::wstring entries = L"Not available for this format";
+    std::wstring files = L"Not available";
+    std::wstring folders = L"Not available";
+    std::wstring encryption = L"Not determined";
+    std::wstring multipart = L"Not determined";
+    bool recognized = false;
+};
+
+std::wstring FormatBytes(ULONGLONG bytes) {
+    const wchar_t* units[] = { L"bytes", L"KB", L"MB", L"GB", L"TB" };
+    double value = static_cast<double>(bytes);
+    int unit = 0;
+    while (value >= 1024.0 && unit < 4) { value /= 1024.0; ++unit; }
+    wchar_t text[64]{};
+    if (unit == 0) swprintf_s(text, L"%llu bytes", bytes);
+    else swprintf_s(text, L"%.2f %s", value, units[unit]);
+    return text;
+}
+
+bool ReadAt(IStream* stream, ULONGLONG offset, void* buffer, ULONG bytes) {
+    LARGE_INTEGER position{};
+    position.QuadPart = static_cast<LONGLONG>(offset);
+    if (FAILED(stream->Seek(position, STREAM_SEEK_SET, nullptr))) return false;
+    ULONG read = 0;
+    HRESULT hr = stream->Read(buffer, bytes, &read);
+    return (hr == S_OK || hr == S_FALSE) && read == bytes;
+}
+
+std::wstring DetectFormat(const BYTE* data, size_t size) {
+    if (size >= 6 && memcmp(data, "7z\xBC\xAF\x27\x1C", 6) == 0) return L"7-Zip";
+    if (size >= 7 && memcmp(data, "Rar!\x1A\x07", 6) == 0) return L"RAR";
+    if (size >= 4 && data[0] == 'P' && data[1] == 'K' &&
+        ((data[2] == 3 && data[3] == 4) || (data[2] == 5 && data[3] == 6) || (data[2] == 7 && data[3] == 8))) return L"ZIP";
+    if (size >= 2 && data[0] == 0x1F && data[1] == 0x8B) return L"GZIP";
+    if (size >= 3 && memcmp(data, "BZh", 3) == 0) return L"BZIP2";
+    if (size >= 6 && memcmp(data, "\xFD" "7zXZ", 5) == 0) return L"XZ";
+    if (size >= 262 && memcmp(data + 257, "ustar", 5) == 0) return L"TAR";
+    return L"";
+}
+
+bool EndsWithInsensitive(const std::wstring& value, const std::wstring& suffix) {
+    if (value.size() < suffix.size()) return false;
+    return _wcsicmp(value.c_str() + value.size() - suffix.size(), suffix.c_str()) == 0;
+}
+
+ArchiveInfo Inspect(IStream* stream, const std::wstring& path) {
+    ArchiveInfo info;
+    STATSTG stat{};
+    if (SUCCEEDED(stream->Stat(&stat, STATFLAG_NONAME))) {
+        info.size = FormatBytes(stat.cbSize.QuadPart);
+    }
+    BYTE header[512]{};
+    ULONG headerBytes = static_cast<ULONG>(std::min<ULONGLONG>(sizeof(header), stat.cbSize.QuadPart));
+    if (headerBytes < 6 || !ReadAt(stream, 0, header, headerBytes)) return info;
+
+    info.format = DetectFormat(header, headerBytes);
+    info.recognized = !info.format.empty();
+    if (!info.recognized) return info;
+
+    if (info.format == L"ZIP" && stat.cbSize.QuadPart >= 22) {
+        const ULONGLONG tailLength = std::min<ULONGLONG>(stat.cbSize.QuadPart, 65557);
+        std::vector<BYTE> tail(static_cast<size_t>(tailLength));
+        if (ReadAt(stream, stat.cbSize.QuadPart - tailLength, tail.data(), static_cast<ULONG>(tail.size()))) {
+            const BYTE signature[] = { 0x50, 0x4B, 0x05, 0x06 };
+            auto found = std::find_end(tail.begin(), tail.end(), std::begin(signature), std::end(signature));
+            if (found != tail.end() && static_cast<size_t>(tail.end() - found) >= 22) {
+                const size_t eocd = static_cast<size_t>(found - tail.begin());
+                auto u16 = [&](size_t at) -> unsigned { return tail[at] | (static_cast<unsigned>(tail[at + 1]) << 8); };
+                const unsigned disk = u16(eocd + 4);
+                const unsigned centralDisk = u16(eocd + 6);
+                const unsigned entriesOnDisk = u16(eocd + 8);
+                const unsigned entries = u16(eocd + 10);
+                const unsigned centralSize = tail[eocd + 12] | (static_cast<unsigned>(tail[eocd + 13]) << 8) |
+                    (static_cast<unsigned>(tail[eocd + 14]) << 16) | (static_cast<unsigned>(tail[eocd + 15]) << 24);
+                const unsigned centralOffset = tail[eocd + 16] | (static_cast<unsigned>(tail[eocd + 17]) << 8) |
+                    (static_cast<unsigned>(tail[eocd + 18]) << 16) | (static_cast<unsigned>(tail[eocd + 19]) << 24);
+                info.multipart = (disk != 0 || centralDisk != 0 || entriesOnDisk != entries) ? L"Yes" : L"No";
+                if (entries == 0xFFFF || centralSize == 0xFFFFFFFF || centralOffset == 0xFFFFFFFF) {
+                    info.entries = L"65,535+ (ZIP64)";
+                } else {
+                    info.entries = std::to_wstring(entries);
+                    if (centralSize <= 8 * 1024 * 1024 && centralOffset <= stat.cbSize.QuadPart &&
+                        centralSize <= stat.cbSize.QuadPart - centralOffset) {
+                        std::vector<BYTE> directory(centralSize);
+                        if (centralSize == 0 || ReadAt(stream, centralOffset, directory.data(), centralSize)) {
+                            size_t cursor = 0;
+                            unsigned files = 0, folders = 0, encrypted = 0, parsed = 0;
+                            while (cursor + 46 <= directory.size() && parsed < 100000) {
+                                const BYTE* entry = directory.data() + cursor;
+                                if (entry[0] != 0x50 || entry[1] != 0x4B || entry[2] != 0x01 || entry[3] != 0x02) break;
+                                auto field = [&](size_t at) -> unsigned { return entry[at] | (static_cast<unsigned>(entry[at + 1]) << 8); };
+                                unsigned flags = field(8), nameLength = field(28), extraLength = field(30), commentLength = field(32);
+                                if (cursor + 46ULL + nameLength + extraLength + commentLength > directory.size()) break;
+                                if (flags & 1) ++encrypted;
+                                bool isFolder = nameLength > 0 && (entry[46 + nameLength - 1] == '/' || entry[46 + nameLength - 1] == '\\');
+                                if (isFolder) ++folders; else ++files;
+                                cursor += 46 + nameLength + extraLength + commentLength;
+                                ++parsed;
+                            }
+                            if (parsed == entries) {
+                                info.files = std::to_wstring(files);
+                                info.folders = std::to_wstring(folders);
+                            }
+                            info.encryption = encrypted ? L"Yes (one or more entries)" : L"No encrypted entries detected";
+                        }
+                    }
+                }
+                if (info.encryption == L"Not determined") info.encryption = L"Not determined (ZIP directory unavailable)";
+            }
+        }
+    }
+
+    if (!path.empty()) {
+        std::wstring lower = path;
+        std::transform(lower.begin(), lower.end(), lower.begin(), towlower);
+        bool volume = EndsWithInsensitive(lower, L".7z.001") ||
+            (lower.find(L".part") != std::wstring::npos && lower.find(L".rar") != std::wstring::npos) ||
+            EndsWithInsensitive(lower, L".r00") || EndsWithInsensitive(lower, L".z01");
+        if (volume) info.multipart = L"Yes (volume filename)";
+        else if (info.multipart == L"Not determined") info.multipart = L"No volume suffix detected";
+        size_t dot = lower.find_last_of(L'.');
+        if (dot != std::wstring::npos) info.extension = lower.substr(dot + 1);
+    }
+    if (info.multipart == L"Not determined") info.multipart = L"Not determined for this format";
+    if (info.format != L"ZIP" && info.encryption == L"Not determined")
+        info.encryption = L"Not determined for this format";
+    return info;
+}
+
+IStream* OpenPath(const wchar_t* path) {
+    IStream* stream = nullptr;
+    if (FAILED(SHCreateStreamOnFileEx(path, STGM_READ | STGM_SHARE_DENY_NONE, FILE_ATTRIBUTE_NORMAL, FALSE, nullptr, &stream)))
+        return nullptr;
+    return stream;
+}
+
+class InitStream {
+protected:
+    IStream* stream_ = nullptr;
+    std::wstring path_;
+    ArchiveInfo info_;
+    ~InitStream() { if (stream_) stream_->Release(); }
+    HRESULT SetStream(IStream* stream, const std::wstring& path) {
+        if (!stream) return E_POINTER;
+        if (stream_) { stream_->Release(); stream_ = nullptr; }
+        stream_ = stream;
+        stream_->AddRef();
+        path_ = path;
+        info_ = Inspect(stream_, path_);
+        return S_OK;
+    }
+};
+
+class ThumbnailHandler final : public IThumbnailProvider, public IInitializeWithStream, public IInitializeWithFile, private InitStream {
+public:
+    ThumbnailHandler() { ++g_objects; }
+    ~ThumbnailHandler() { --g_objects; }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
+        if (!out) return E_POINTER; *out = nullptr;
+        if (iid == IID_IUnknown || iid == IID_IThumbnailProvider) *out = static_cast<IThumbnailProvider*>(this);
+        else if (iid == IID_IInitializeWithStream) *out = static_cast<IInitializeWithStream*>(this);
+        else if (iid == IID_IInitializeWithFile) *out = static_cast<IInitializeWithFile*>(this);
+        else return E_NOINTERFACE;
+        AddRef(); return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
+    ULONG STDMETHODCALLTYPE Release() override { ULONG n = --refs_; if (!n) delete this; return n; }
+    HRESULT STDMETHODCALLTYPE Initialize(IStream* stream, DWORD) override { return SetStream(stream, L""); }
+    HRESULT STDMETHODCALLTYPE Initialize(LPCWSTR path, DWORD) override {
+        if (!path) return E_POINTER;
+        IStream* stream = OpenPath(path);
+        if (!stream) return HRESULT_FROM_WIN32(GetLastError());
+        HRESULT hr = SetStream(stream, path); stream->Release(); return hr;
+    }
+    HRESULT STDMETHODCALLTYPE GetThumbnail(UINT cx, HBITMAP* bitmap, WTS_ALPHATYPE* alpha) override {
+        if (!bitmap || !alpha) return E_POINTER;
+        *bitmap = nullptr;
+        if (!stream_) return E_UNEXPECTED;
+        UINT side = std::clamp<UINT>(cx, 48, 1024);
+        BITMAPINFO info{}; info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = side; info.bmiHeader.biHeight = -static_cast<LONG>(side);
+        info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
+        void* pixels = nullptr;
+        HDC screen = GetDC(nullptr);
+        HBITMAP image = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+        if (screen) ReleaseDC(nullptr, screen);
+        if (!image || !pixels) { if (image) DeleteObject(image); return E_OUTOFMEMORY; }
+
+        DWORD background = RGB(28, 38, 54);
+        if (info_.format == L"ZIP") background = RGB(35, 86, 145);
+        else if (info_.format == L"7-Zip") background = RGB(42, 112, 91);
+        else if (info_.format == L"RAR") background = RGB(137, 76, 48);
+        else if (info_.format == L"TAR" || info_.format == L"GZIP" || info_.format == L"BZIP2" || info_.format == L"XZ") background = RGB(104, 76, 143);
+        std::fill_n(static_cast<DWORD*>(pixels), static_cast<size_t>(side) * side, background);
+        HDC dc = CreateCompatibleDC(nullptr);
+        HGDIOBJ old = SelectObject(dc, image);
+        RECT rect{ 0, 0, static_cast<LONG>(side), static_cast<LONG>(side) };
+        HBRUSH accent = CreateSolidBrush(RGB(240, 190, 76));
+        RECT strip{ 0, 0, static_cast<LONG>(side), static_cast<LONG>(std::max<UINT>(5, side / 24)) };
+        FillRect(dc, &strip, accent); DeleteObject(accent);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(255, 255, 255));
+        HFONT font = CreateFontW(static_cast<int>(side / 5), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+        HGDIOBJ oldFont = SelectObject(dc, font);
+        std::wstring label = info_.recognized ? info_.format : L"ARCA";
+        if (label == L"7-Zip") label = L"7Z";
+        if (label == L"GZIP") label = L"GZ";
+        if (label == L"BZIP2") label = L"BZ2";
+        if (label == L"Unknown archive") label = L"ARC";
+        DrawTextW(dc, label.c_str(), -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(dc, oldFont); DeleteObject(font); SelectObject(dc, old); DeleteDC(dc);
+        *bitmap = image; *alpha = WTSAT_RGB;
+        return S_OK;
+    }
+private:
+    std::atomic<ULONG> refs_{1};
+};
+
+class PreviewHandler final : public IPreviewHandler, public IInitializeWithStream, public IInitializeWithFile, private InitStream {
+public:
+    PreviewHandler() { ++g_objects; }
+    ~PreviewHandler() { Unload(); --g_objects; }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
+        if (!out) return E_POINTER; *out = nullptr;
+        if (iid == IID_IUnknown || iid == IID_IPreviewHandler) *out = static_cast<IPreviewHandler*>(this);
+        else if (iid == IID_IInitializeWithStream) *out = static_cast<IInitializeWithStream*>(this);
+        else if (iid == IID_IInitializeWithFile) *out = static_cast<IInitializeWithFile*>(this);
+        else return E_NOINTERFACE;
+        AddRef(); return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
+    ULONG STDMETHODCALLTYPE Release() override { ULONG n = --refs_; if (!n) delete this; return n; }
+    HRESULT STDMETHODCALLTYPE Initialize(IStream* stream, DWORD) override { return SetStream(stream, L""); }
+    HRESULT STDMETHODCALLTYPE Initialize(LPCWSTR path, DWORD) override {
+        if (!path) return E_POINTER;
+        IStream* stream = OpenPath(path);
+        if (!stream) return HRESULT_FROM_WIN32(GetLastError());
+        HRESULT hr = SetStream(stream, path); stream->Release(); return hr;
+    }
+    HRESULT STDMETHODCALLTYPE SetWindow(HWND parent, const RECT* rect) override {
+        if (!parent || !rect) return E_INVALIDARG;
+        parent_ = parent; rect_ = *rect;
+        if (child_) MoveWindow(child_, rect_.left, rect_.top, rect_.right - rect_.left, rect_.bottom - rect_.top, TRUE);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE SetRect(const RECT* rect) override {
+        if (!rect) return E_POINTER;
+        rect_ = *rect;
+        if (child_) MoveWindow(child_, rect_.left, rect_.top, rect_.right - rect_.left, rect_.bottom - rect_.top, TRUE);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE DoPreview() override {
+        if (!parent_) return E_UNEXPECTED;
+        if (child_) { DestroyWindow(child_); child_ = nullptr; }
+        std::wstring text;
+        if (!info_.recognized) {
+            text = L"Arca cannot identify this archive header.\r\n\r\nThe file may be damaged, incomplete, or an unsupported format.\r\n\r\nOriginal file has not been modified.";
+        } else {
+            text = L"ARCA ARCHIVE PREVIEW\r\n\r\nFormat: " + info_.format +
+                L"\r\nArchive size: " + info_.size +
+                L"\r\nEntries: " + info_.entries +
+                L"\r\nFiles: " + info_.files +
+                L"\r\nFolders: " + info_.folders +
+                L"\r\nEncrypted entries: " + info_.encryption +
+                L"\r\nMultipart: " + info_.multipart +
+                L"\r\n\r\nIntegrity: Not tested in Explorer\r\n\r\nOpen in Arca to browse contents, test integrity, or extract safely.";
+        }
+        child_ = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", text.c_str(),
+            WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
+            rect_.left, rect_.top, rect_.right - rect_.left, rect_.bottom - rect_.top,
+            parent_, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!child_) return HRESULT_FROM_WIN32(GetLastError());
+        SendMessageW(child_, WM_SETFONT, reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Unload() override {
+        if (child_) { DestroyWindow(child_); child_ = nullptr; }
+        parent_ = nullptr;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE SetFocus() override { if (child_) ::SetFocus(child_); return S_OK; }
+    HRESULT STDMETHODCALLTYPE QueryFocus(HWND* focus) override {
+        if (!focus) return E_POINTER; *focus = GetFocus(); return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE TranslateAccelerator(MSG*) override { return S_FALSE; }
+private:
+    std::atomic<ULONG> refs_{1};
+    HWND parent_{};
+    HWND child_{};
+    RECT rect_{};
+};
+
+class HandlerFactory final : public IClassFactory {
+public:
+    explicit HandlerFactory(bool preview) : preview_(preview) { ++g_objects; }
+    ~HandlerFactory() { --g_objects; }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
+        if (!out) return E_POINTER; *out = nullptr;
+        if (iid == IID_IUnknown || iid == IID_IClassFactory) *out = static_cast<IClassFactory*>(this);
+        else return E_NOINTERFACE;
+        AddRef(); return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
+    ULONG STDMETHODCALLTYPE Release() override { ULONG n = --refs_; if (!n) delete this; return n; }
+    HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* outer, REFIID iid, void** out) override {
+        if (outer) return CLASS_E_NOAGGREGATION;
+        IUnknown* instance = preview_ ? static_cast<IUnknown*>(static_cast<IPreviewHandler*>(new (std::nothrow) PreviewHandler()))
+                                     : static_cast<IUnknown*>(static_cast<IThumbnailProvider*>(new (std::nothrow) ThumbnailHandler()));
+        if (!instance) return E_OUTOFMEMORY;
+        HRESULT hr = instance->QueryInterface(iid, out);
+        instance->Release();
+        return hr;
+    }
+    HRESULT STDMETHODCALLTYPE LockServer(BOOL lock) override { if (lock) ++g_locks; else --g_locks; return S_OK; }
+private:
+    std::atomic<ULONG> refs_{1};
+    bool preview_;
+};
+}
+
+extern "C" long ArcaPreviewObjectCount() { return g_objects.load() + g_locks.load(); }
+
+extern "C" HRESULT ArcaCreateThumbnailFactory(REFIID iid, void** out) {
+    auto factory = new (std::nothrow) HandlerFactory(false);
+    if (!factory) return E_OUTOFMEMORY;
+    HRESULT hr = factory->QueryInterface(iid, out);
+    factory->Release();
+    return hr;
+}
+
+extern "C" HRESULT ArcaCreatePreviewFactory(REFIID iid, void** out) {
+    auto factory = new (std::nothrow) HandlerFactory(true);
+    if (!factory) return E_OUTOFMEMORY;
+    HRESULT hr = factory->QueryInterface(iid, out);
+    factory->Release();
+    return hr;
+}
