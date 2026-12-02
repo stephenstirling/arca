@@ -57,6 +57,9 @@ public sealed partial class MainWindow : Window
         ExplorerMenuItem.IsChecked = _settings.ExplorerMenu;
         UpdateHeaders();
         ShowArchive(null);
+        if (_settings.ExplorerMenu && SparsePackage.HasIdentityPackage && !SparsePackage.IsSigningCertificateTrusted())
+            ShowMessage(InfoBarSeverity.Warning, "Windows 11 context menu needs certificate trust",
+                "To enable Arca in the modern File Explorer menu, verify Arca-signing.cer's thumbprint in the README, then install it for Current User in the Trusted People certificate store.");
 
         Closed += (_, _) => _cts?.Cancel();   // closing the window (or Integra's --quit) stops a running job
         _ = Task.Run(CleanOldViewFiles);
@@ -992,6 +995,9 @@ public sealed partial class MainWindow : Window
         _settings.ExplorerMenu = ExplorerMenuItem.IsChecked;
         SettingsStore.Save(_settings);
         var on = _settings.ExplorerMenu;
+        if (on && SparsePackage.HasIdentityPackage && !SparsePackage.IsSigningCertificateTrusted())
+            ShowMessage(InfoBarSeverity.Warning, "Trust Arca's certificate first",
+                "Verify the thumbprint in the README, then install Arca-signing.cer for Current User in the Trusted People certificate store. Windows requires this for the modern context menu.");
         _ = Task.Run(() => Associations.ApplyExplorerMenu(on));
     }
 
