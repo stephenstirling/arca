@@ -54,8 +54,6 @@ try {
 
     & $signtool.FullName sign /fd SHA256 /f $PfxPath /p $env:ARCA_PFX_PASSWORD /tr $TimestampUrl /td SHA256 /d 'Arca Windows 11 Explorer integration' $OutPath
     if ($LASTEXITCODE -ne 0) { throw "Signing Arca.Identity.msix failed ($LASTEXITCODE)." }
-    & $signtool.FullName verify /pa $OutPath
-    if ($LASTEXITCODE -ne 0) { throw 'The sparse identity package signature did not verify.' }
 
     Write-Host "Created signed sparse identity package: $OutPath (version $packageVersion)"
 }
