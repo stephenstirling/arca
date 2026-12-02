@@ -120,10 +120,27 @@ public:
     }
     HRESULT STDMETHODCALLTYPE GetState(IShellItemArray* items, BOOL, EXPCMDSTATE* state) override {
         if (!state) return E_POINTER;
+        *state = ECS_HIDDEN;
+        if (!items) return S_OK;
+
         DWORD count = 0;
-        if (kind_ == CommandKind::Root) { *state = ECS_ENABLED; return S_OK; }
-        if (!items || FAILED(items->GetCount(&count)) || count == 0) *state = ECS_HIDDEN;
-        else *state = ECS_ENABLED;
+        HRESULT hr = items->GetCount(&count);
+        if (FAILED(hr) || count == 0) return S_OK;
+
+        // These verbs only operate on filesystem paths. Hide them for virtual shell items
+        // (Libraries, search results without a backing path, This PC, and similar objects).
+        for (DWORD i = 0; i < count; ++i) {
+            IShellItem* item = nullptr;
+            hr = items->GetItemAt(i, &item);
+            if (FAILED(hr) || !item) return S_OK;
+            PWSTR path = nullptr;
+            hr = item->GetDisplayName(SIGDN_FILESYSPATH, &path);
+            item->Release();
+            if (FAILED(hr) || !path) return S_OK;
+            CoTaskMemFree(path);
+        }
+
+        *state = ECS_ENABLED;
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE Invoke(IShellItemArray* items, IBindCtx*) override {
@@ -147,14 +164,13 @@ public:
             if (kind_ == CommandKind::Open && i > 0) break;
             IShellItem* item = nullptr;
             hr = items->GetItemAt(i, &item);
-            if (FAILED(hr)) continue;
+            if (FAILED(hr) || !item) return FAILED(hr) ? hr : E_FAIL;
             PWSTR path = nullptr;
             hr = item->GetDisplayName(SIGDN_FILESYSPATH, &path);
             item->Release();
-            if (SUCCEEDED(hr) && path) {
-                args += L" " + Quote(path);
-                CoTaskMemFree(path);
-            }
+            if (FAILED(hr) || !path) return FAILED(hr) ? hr : E_FAIL;
+            args += L" " + Quote(path);
+            CoTaskMemFree(path);
         }
         if (args.empty() || args == L"e" || args == L"x" || args == L"a") return E_INVALIDARG;
 
