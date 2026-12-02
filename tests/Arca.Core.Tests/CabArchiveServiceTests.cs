@@ -59,9 +59,8 @@ public sealed class CabArchiveServiceTests : IDisposable
             PropagateMarkOfTheWeb = false,
         });
 
-        Assert.Empty(Directory.Exists(destination)
-            ? Directory.EnumerateFiles(destination, "*", SearchOption.AllDirectories)
-            : []);
+        if (Directory.Exists(destination))
+            Assert.Empty(Directory.EnumerateFiles(destination, "*", SearchOption.AllDirectories));
         Assert.Contains(result.Skipped, e => e.Path.Contains("escaped.txt", StringComparison.OrdinalIgnoreCase));
         Assert.False(File.Exists(Path.Combine(_work, "escaped.txt")));
     }
