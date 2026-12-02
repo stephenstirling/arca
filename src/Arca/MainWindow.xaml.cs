@@ -736,7 +736,7 @@ public sealed partial class MainWindow : Window
             Password = _password,
             PropagateMarkOfTheWeb = false,
             Overwrite = OverwriteMode.Overwrite,
-            Limits = new SafetyLimits { MaxTotalBytes = 256L * 1024 * 1024, MaxEntries = 110, MaxRatio = 200 },
+            Limits = new SafetyLimits { MaxTotalBytes = 256L * 1024 * 1024, MaxEntries = 1_000_000, MaxRatio = 200 },
         };
 
         HideMessage();
