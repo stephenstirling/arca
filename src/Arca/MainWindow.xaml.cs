@@ -1084,6 +1084,83 @@ public sealed partial class MainWindow : Window
         await dialog.ShowAsync();
     }
 
+    private async void Compare_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        if (_listing is null)
+        {
+            ShowMessage(InfoBarSeverity.Warning, "Open an archive first", "Open the first archive, then choose Compare with another archive.");
+            return;
+        }
+        var picker = new FileOpenPicker();
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        picker.FileTypeFilter.Add("*");
+        var file = await picker.PickSingleFileAsync();
+        if (file is null) return;
+        if (Path.GetFullPath(file.Path).Equals(Path.GetFullPath(_listing.ArchivePath), StringComparison.OrdinalIgnoreCase))
+        {
+            ShowMessage(InfoBarSeverity.Informational, "Same archive selected", "Choose a different archive to compare.");
+            return;
+        }
+
+        string? password = null;
+        ArchiveListing other;
+        SetBusy("Reading " + Path.GetFileName(file.Path) + "…");
+        try
+        {
+            while (true)
+            {
+                try { other = await Task.Run(() => ArchiveService.List(file.Path, password)); break; }
+                catch (PasswordRequiredException ex)
+                {
+                    password = await AskPasswordAsync(
+                        ex.WrongPassword ? "That password is wrong" : "This archive is password-protected",
+                        ex.WrongPassword ? "Try again. Passwords are case-sensitive." : "Enter the password to compare its contents.");
+                    if (password is null) return;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ShowMessage(InfoBarSeverity.Error, "Couldn't compare archives", ex.Message);
+            return;
+        }
+        finally { SetBusy(null); }
+
+        var firstPath = _listing.ArchivePath;
+        var comparison = ArchiveComparer.Compare(_listing, other);
+        var panel = new StackPanel { Spacing = 10, MinWidth = 560 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = Path.GetFileName(firstPath) + "  ↔  " + Path.GetFileName(other.ArchivePath),
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+        });
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"Same: {comparison.SameCount:N0}    Changed: {comparison.ChangedCount:N0}    Only in first: {comparison.OnlyInFirstCount:N0}    Only in second: {comparison.OnlyInSecondCount:N0}",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var lines = comparison.Items.Select(item => $"{item.Status,-14} {item.Path}\n    {item.Detail}").ToList();
+        panel.Children.Add(new TextBlock
+        {
+            Text = lines.Count == 0 ? "The archives contain the same entries." :
+                string.Join("\n", lines.Take(150)) + (lines.Count > 150 ? $"\n… and {lines.Count - 150:N0} more differences." : ""),
+            FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
+            TextWrapping = TextWrapping.Wrap,
+            IsTextSelectionEnabled = true,
+        });
+        var dialog = new ContentDialog
+        {
+            Title = "Archive comparison",
+            Content = new ScrollViewer { Content = panel, MaxHeight = 520 },
+            CloseButtonText = "Close",
+            XamlRoot = Root.XamlRoot,
+            RequestedTheme = Root.ActualTheme,
+        };
+        await dialog.ShowAsync();
+    }
+
     private async void About_Click(object sender, RoutedEventArgs e)
     {
         var panel = new StackPanel { Spacing = 10 };

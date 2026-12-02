@@ -84,6 +84,7 @@
                 <MenuFlyoutItem Text="Find…" Click="Find_Click">
                     <MenuFlyoutItem.KeyboardAccelerators><KeyboardAccelerator Modifiers="Control" Key="F" /></MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>
+                <MenuFlyoutItem Text="Compare with another archive…" Click="Compare_Click" />
                 <MenuFlyoutItem Text="Archive info" Click="Info_Click">
                     <MenuFlyoutItem.KeyboardAccelerators><KeyboardAccelerator Modifiers="Control" Key="I" /></MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>

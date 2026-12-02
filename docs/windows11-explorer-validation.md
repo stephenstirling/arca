@@ -98,3 +98,16 @@ Use a writable ZIP, 7z, or plain TAR archive containing at least two folders.
 | Any item while Arca is busy | Arca window or archive folder row | Drop is rejected; the running operation is not interrupted |
 
 For folder-row drops, verify that replacement confirmation names the paths inside the target folder and that the archive reopens at the same folder after the operation. Also verify that dragging files out and dropping them back into Arca does not accidentally add the extracted staging copies to the source archive.
+
+
+## Compare two archives
+
+Open the first archive in Arca, then choose **Commands → Compare with another archive…** and select a second archive.
+
+- Compares normalized, case-insensitive entry paths.
+- Reports entries only in the first archive, only in the second, and changed entries.
+- File changes use size and CRC when both formats provide CRC values. If CRC is unavailable, size and modification time are a best-effort fallback and are labelled as such.
+- Folder entries are compared by path and type; aggregate folder sizes and timestamps are not treated as file-content changes.
+- Duplicate paths are reported as ambiguous instead of silently choosing one.
+- Password-protected second archives prompt for a password.
+- Comparison is read-only; neither archive is extracted or modified.
