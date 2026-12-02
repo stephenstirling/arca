@@ -19,8 +19,11 @@ internal static class Associations
         {
             bool changed = false;
             var plan = FileAssociations.Plan(exe).ToList();
-            if (SettingsStore.Load().ExplorerMenu) plan.AddRange(FileAssociations.ContextMenuPlan(exe));
-            else changed = RemoveExplorerMenu();
+            var shellDll = Path.Combine(AppContext.BaseDirectory, "ArcaShell.dll");
+            if (SettingsStore.Load().ExplorerMenu && File.Exists(shellDll))
+                plan.AddRange(FileAssociations.ModernContextMenuPlan(exe, shellDll));
+            else
+                changed = RemoveExplorerMenu();
             foreach (var entry in plan)
             {
                 using var key = Registry.CurrentUser.CreateSubKey(entry.Key, writable: true);
