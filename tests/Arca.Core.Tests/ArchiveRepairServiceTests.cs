@@ -50,6 +50,38 @@ public sealed class ArchiveRepairServiceTests : IDisposable
     }
 
     [Fact]
+    public void Omits_a_checksum_damaged_entry_and_recovers_the_healthy_entries()
+    {
+        var source = Path.Combine(_work, "damaged.zip");
+        using (var stream = File.Create(source))
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+        {
+            using (var writer = new StreamWriter(zip.CreateEntry("damaged.txt", CompressionLevel.NoCompression).Open(), Encoding.UTF8))
+                writer.Write("this entry will be corrupted");
+            using (var writer = new StreamWriter(zip.CreateEntry("healthy.txt", CompressionLevel.NoCompression).Open(), Encoding.UTF8))
+                writer.Write("this entry is fine");
+        }
+
+        var bytes = File.ReadAllBytes(source);
+        var nameLength = BitConverter.ToUInt16(bytes, 26);
+        var extraLength = BitConverter.ToUInt16(bytes, 28);
+        var dataOffset = 30 + nameLength + extraLength;
+        bytes[dataOffset] ^= 0x20;
+        File.WriteAllBytes(source, bytes);
+
+        var output = Path.Combine(_work, "damaged.repaired.zip");
+        var result = ArchiveRepairService.RepairToZip(source, output);
+
+        Assert.Equal(1, result.FilesRecovered);
+        Assert.Contains(result.Skipped, s => s.Path == "damaged.txt");
+        var listing = ArchiveService.List(output);
+        Assert.Contains(listing.Entries, e => e.Path == "healthy.txt");
+        Assert.DoesNotContain(listing.Entries, e => e.Path == "damaged.txt");
+        Assert.True(ArchiveService.Test(output).AllGood);
+        Assert.True(File.Exists(source));
+    }
+
+    [Fact]
     public void Refuses_to_overwrite_an_existing_output()
     {
         var source = MakeZip();
