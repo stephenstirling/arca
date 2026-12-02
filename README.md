@@ -22,7 +22,7 @@ that [Integra](https://github.com/stephenstirling/integra) installs and updates.
 | Creating Zstandard, creating split archives | Planned |
 | Creating RAR | Not possible without a RARLAB licence. Planned: use the user's own `rar.exe` if WinRAR is installed |
 
-RAR is read with SharpCompress's own reader, so no RARLAB UnRAR source is involved. 7z and password-protected
+RAR and ACE are read with SharpCompress reader APIs; ACE is reader-only. ZIPX is the ZIP container format with extended compression methods, so Arca opens it through its ZIP reader. Supported ZIPX compression codecs depend on the SharpCompress version bundled with Arca; WinZip-specific JPEG/MP3/WavPack methods are not promised by this change. 7z and password-protected
 archives are created with 7-Zip's own `7za.exe` (LGPL), which ships beside Arca; see `third-party/7-Zip/README.md`.
 
 ## Roadmap (from the WinRAR / 7-Zip gap list)
