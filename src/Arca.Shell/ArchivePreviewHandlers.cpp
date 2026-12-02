@@ -5,6 +5,7 @@
 #include <thumbcache.h>
 #include <shlwapi.h>
 #include <propsys.h>
+#include <oleidl.h>
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -171,14 +172,23 @@ protected:
     ~InitStream() { if (stream_) stream_->Release(); }
     HRESULT SetStream(IStream* stream, const std::wstring& path) {
         if (!stream) return E_POINTER;
-        if (stream_) { stream_->Release(); stream_ = nullptr; }
+        ClearStream();
         stream_ = stream;
         stream_->AddRef();
         path_ = path;
-        try { info_ = Inspect(stream_, path_); }
-        catch (const std::bad_alloc&) { stream_->Release(); stream_ = nullptr; return E_OUTOFMEMORY; }
-        catch (...) { stream_->Release(); stream_ = nullptr; return E_FAIL; }
+        info_ = ArchiveInfo{};
         return S_OK;
+    }
+    void ClearStream() {
+        if (stream_) { stream_->Release(); stream_ = nullptr; }
+        path_.clear();
+        info_ = ArchiveInfo{};
+    }
+    HRESULT LoadInfo() {
+        if (!stream_) return E_UNEXPECTED;
+        try { info_ = Inspect(stream_, path_); return S_OK; }
+        catch (const std::bad_alloc&) { return E_OUTOFMEMORY; }
+        catch (...) { return E_FAIL; }
     }
 };
 
@@ -191,6 +201,8 @@ public:
         if (iid == IID_IUnknown || iid == IID_IThumbnailProvider) *out = static_cast<IThumbnailProvider*>(this);
         else if (iid == IID_IInitializeWithStream) *out = static_cast<IInitializeWithStream*>(this);
         else if (iid == IID_IInitializeWithFile) *out = static_cast<IInitializeWithFile*>(this);
+        else if (iid == IID_IObjectWithSite) *out = static_cast<IObjectWithSite*>(this);
+        else if (iid == IID_IOleWindow) *out = static_cast<IOleWindow*>(this);
         else return E_NOINTERFACE;
         AddRef(); return S_OK;
     }
@@ -207,6 +219,8 @@ public:
         if (!bitmap || !alpha) return E_POINTER;
         *bitmap = nullptr;
         if (!stream_) return E_UNEXPECTED;
+        HRESULT inspect = LoadInfo();
+        if (FAILED(inspect)) return inspect;
         UINT side = std::clamp<UINT>(cx, 48, 1024);
         BITMAPINFO info{}; info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
         info.bmiHeader.biWidth = side; info.bmiHeader.biHeight = -static_cast<LONG>(side);
@@ -250,7 +264,7 @@ private:
     std::atomic<ULONG> refs_{1};
 };
 
-class PreviewHandler final : public IPreviewHandler, public IInitializeWithStream, public IInitializeWithFile, private InitStream {
+class PreviewHandler final : public IPreviewHandler, public IInitializeWithStream, public IInitializeWithFile, public IObjectWithSite, public IOleWindow, private InitStream {
 public:
     PreviewHandler() { ++g_objects; }
     ~PreviewHandler() { Unload(); --g_objects; }
@@ -271,6 +285,27 @@ public:
         if (!stream) return HRESULT_FROM_WIN32(GetLastError());
         HRESULT hr = SetStream(stream, path); stream->Release(); return hr;
     }
+    HRESULT STDMETHODCALLTYPE SetSite(IUnknown* site) override {
+        if (site_) { site_->Release(); site_ = nullptr; }
+        if (frame_) { frame_->Release(); frame_ = nullptr; }
+        site_ = site;
+        if (site_) {
+            site_->AddRef();
+            site_->QueryInterface(IID_PPV_ARGS(&frame_));
+        }
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetSite(REFIID iid, void** site) override {
+        if (!site) return E_POINTER;
+        *site = nullptr;
+        return site_ ? site_->QueryInterface(iid, site) : E_FAIL;
+    }
+    HRESULT STDMETHODCALLTYPE ContextSensitiveHelp(BOOL) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetWindow(HWND* window) override {
+        if (!window) return E_POINTER;
+        *window = child_;
+        return child_ ? S_OK : E_FAIL;
+    }
     HRESULT STDMETHODCALLTYPE SetWindow(HWND parent, const RECT* rect) override {
         if (!parent || !rect) return E_INVALIDARG;
         parent_ = parent; rect_ = *rect;
@@ -284,7 +319,9 @@ public:
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE DoPreview() override {
-        if (!parent_) return E_UNEXPECTED;
+        if (!parent_ || !stream_) return E_UNEXPECTED;
+        HRESULT inspect = LoadInfo();
+        if (FAILED(inspect)) return inspect;
         if (child_) { DestroyWindow(child_); child_ = nullptr; }
         std::wstring text;
         if (!info_.recognized) {
@@ -310,15 +347,22 @@ public:
     HRESULT STDMETHODCALLTYPE Unload() override {
         if (child_) { DestroyWindow(child_); child_ = nullptr; }
         parent_ = nullptr;
+        ClearStream();
+        if (frame_) { frame_->Release(); frame_ = nullptr; }
+        if (site_) { site_->Release(); site_ = nullptr; }
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE SetFocus() override { if (child_) ::SetFocus(child_); return S_OK; }
     HRESULT STDMETHODCALLTYPE QueryFocus(HWND* focus) override {
         if (!focus) return E_POINTER; *focus = GetFocus(); return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE TranslateAccelerator(MSG*) override { return S_FALSE; }
+    HRESULT STDMETHODCALLTYPE TranslateAccelerator(MSG* message) override {
+        return frame_ && message ? frame_->TranslateAccelerator(message) : S_FALSE;
+    }
 private:
     std::atomic<ULONG> refs_{1};
+    IUnknown* site_{};
+    IPreviewHandlerFrame* frame_{};
     HWND parent_{};
     HWND child_{};
     RECT rect_{};
