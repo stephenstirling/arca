@@ -2,6 +2,9 @@
   <Configurations>
     <Platform Name="x64" />
   </Configurations>
+  <Project Path="src/Arca.Shell/ArcaShell.vcxproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
   <Project Path="src/Arca/Arca.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
