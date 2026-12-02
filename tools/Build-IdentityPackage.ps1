@@ -58,7 +58,8 @@ try {
 
     New-Item -ItemType Directory -Force (Split-Path -Parent $OutPath) | Out-Null
     if (Test-Path $OutPath) { Remove-Item $OutPath -Force }
-    & $makeappx.FullName pack /d $payload /p $OutPath /o $makeappx.FullName pack /d $payload /p $OutPath /o /nv   # /nv: the manifest names files that live in the external location, not in this package
+    # /nv: the manifest names files that live in the external location, not in this package.
+    & $makeappx.FullName pack /d $payload /p $OutPath /o /nv
     if ($LASTEXITCODE -ne 0) { throw "MakeAppx failed ($LASTEXITCODE)." }
 
     $signtool = Get-ChildItem $kit -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue |
