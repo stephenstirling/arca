@@ -427,7 +427,7 @@ public sealed partial class MainWindow : Window
             bool can = ArchiveWriter.SupportsPassword(format);
             passwordBox.IsEnabled = repeatBox.IsEnabled = can;
             passwordHint.Text = !can
-                ? "TAR archives can't have a password. Choose ZIP or 7Z for one."
+                ? format == CreateFormat.Rar ? "RAR password creation is not enabled yet. This release creates unencrypted RAR5 archives." : "TAR archives cannot have a password. Choose ZIP or 7Z for one."
                 : passwordBox.Password.Length == 0
                     ? "Leave empty for no password."
                     : format == CreateFormat.SevenZip
