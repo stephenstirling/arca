@@ -1,5 +1,8 @@
 #define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
 #include <windows.h>
+#include <algorithm>
+#include <cstring>
 #include <shobjidl.h>
 #include <shellapi.h>
 #include <string>
@@ -201,7 +204,7 @@ public:
         if (fetched) *fetched = n;
         return n == count ? S_OK : S_FALSE;
     }
-    HRESULT STDMETHODCALLTYPE Skip(ULONG count) override { position_ = min<ULONG>(3, position_ + count); return position_ == 3 ? S_FALSE : S_OK; }
+    HRESULT STDMETHODCALLTYPE Skip(ULONG count) override { position_ = std::min<ULONG>(3, position_ + count); return position_ == 3 ? S_FALSE : S_OK; }
     HRESULT STDMETHODCALLTYPE Reset() override { position_ = 0; return S_OK; }
     HRESULT STDMETHODCALLTYPE Clone(IEnumExplorerCommand** out) override {
         if (!out) return E_POINTER;
