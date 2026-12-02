@@ -153,6 +153,7 @@ public static class ArchiveService
             }
 
             string? temporaryPath = null;
+            var extracted = false;
             try
             {
                 var directory = Path.GetDirectoryName(fullPath)!;
@@ -195,7 +196,7 @@ public static class ArchiveService
                 temporaryPath = null;
 
                 result.FilesExtracted++;
-                progress?.Report(new ExtractProgress(name, result.FilesExtracted, result.BytesWritten));
+                extracted = true;
             }
             catch (OperationCanceledException)
             {
@@ -210,6 +211,9 @@ public static class ArchiveService
             {
                 if (temporaryPath is not null) TryDelete(temporaryPath);
             }
+            // Report only after the extraction try/catch: a faulty progress listener must not make a
+            // successfully committed file appear in the result's skipped list.
+            if (extracted) progress?.Report(new ExtractProgress(name, result.FilesExtracted, result.BytesWritten));
             return true;
         }
 
