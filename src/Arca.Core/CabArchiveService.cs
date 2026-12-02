@@ -248,7 +248,7 @@ internal static class CabArchiveService
 
     private static List<CabEntry> ReadEntries(string archivePath, int maxEntries, out bool tooMany)
     {
-        var output = RunText(["l", "-slt", "-sccUTF-8", "-bso0", "-bsp0", "-bse2", "-y", archivePath]);
+        var output = RunText(["l", "-slt", "-sccUTF-8", "-bsp0", "-bse2", "-y", archivePath]);
         if (output.ExitCode != 0)
             throw new IOException("7-Zip couldn't read the cabinet directory: " + output.Error);
 
@@ -271,7 +271,7 @@ internal static class CabArchiveService
                 DateTimeStyles.AssumeLocal, out var date) ? date : null;
             var normalized = path.Replace('\\', '/');
             entries.Add(new CabEntry(normalized, directory, size, packed, modified, crc,
-                EntryPathGuard.CheckName(normalized, out var unsafeReason) is null ? null : unsafeReason, block));
+                EntryPathGuard.CheckName(normalized, out _ ), block));
             values.Clear();
         }
 
