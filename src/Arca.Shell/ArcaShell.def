@@ -1,4 +1,4 @@
 LIBRARY "ArcaShell"
 EXPORTS
-    DllCanUnloadNow PRIVATE
-    DllGetClassObject PRIVATE
+    DllCanUnloadNow=ArcaDllCanUnloadNow PRIVATE
+    DllGetClassObject=ArcaDllGetClassObject PRIVATE
