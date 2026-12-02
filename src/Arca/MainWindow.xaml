@@ -79,7 +79,7 @@
                 <MenuFlyoutItem Text="Test archive" Click="Test_Click">
                     <MenuFlyoutItem.KeyboardAccelerators><KeyboardAccelerator Modifiers="Control" Key="T" /></MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>
-                <MenuFlyoutItem Text="View file" Click="View_Click" />
+                <MenuFlyoutItem Text="Preview image / View file" Click="View_Click" />
                 <MenuFlyoutItem Text="Find…" Click="Find_Click">
                     <MenuFlyoutItem.KeyboardAccelerators><KeyboardAccelerator Modifiers="Control" Key="F" /></MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>
@@ -152,8 +152,8 @@
                         <Button x:Name="TestButton" Style="{StaticResource ToolButtonStyle}" Click="Test_Click" ToolTipService.ToolTip="Read every file and check it isn't damaged (Ctrl+T)">
                             <StackPanel><FontIcon Glyph="&#xE9D5;" Style="{StaticResource ToolIconStyle}" /><TextBlock Text="Test" Style="{StaticResource ToolLabelStyle}" /></StackPanel>
                         </Button>
-                        <Button x:Name="ViewButton" Style="{StaticResource ToolButtonStyle}" Click="View_Click" ToolTipService.ToolTip="Open the selected file in its usual app without extracting the rest">
-                            <StackPanel><FontIcon Glyph="&#xE890;" Style="{StaticResource ToolIconStyle}" /><TextBlock Text="View" Style="{StaticResource ToolLabelStyle}" /></StackPanel>
+                        <Button x:Name="ViewButton" Style="{StaticResource ToolButtonStyle}" Click="View_Click" ToolTipService.ToolTip="Preview images in a gallery, or open other safe file types">
+                            <StackPanel><FontIcon Glyph="&#xE890;" Style="{StaticResource ToolIconStyle}" /><TextBlock Text="Preview / View" Style="{StaticResource ToolLabelStyle}" /></StackPanel>
                         </Button>
                         <Button x:Name="FindButton" Style="{StaticResource ToolButtonStyle}" Click="Find_Click" ToolTipService.ToolTip="Find files anywhere in the archive (Ctrl+F)">
                             <StackPanel><FontIcon Glyph="&#xE721;" Style="{StaticResource ToolIconStyle}" /><TextBlock Text="Find" Style="{StaticResource ToolLabelStyle}" /></StackPanel>
