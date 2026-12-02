@@ -92,6 +92,7 @@ if ($PfxPath) {
 
     $cerPath = Join-Path $OutDir 'Arca-signing.cer'
     [IO.File]::WriteAllBytes($cerPath, $cert.Export('Cert'))
+    Copy-Item $cerPath (Join-Path $stage 'Arca-signing.cer') -Force
 } else {
     Write-Host '== No certificate given: leaving the build unsigned'
 }
