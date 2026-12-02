@@ -38,6 +38,20 @@ public sealed class ArchiveVolumeWriterTests : IDisposable
     }
 
     [Fact]
+    public void A_file_smaller_than_the_limit_keeps_the_normal_archive_name()
+    {
+        var source = Path.Combine(_work, "source.tmp");
+        var target = Path.Combine(_work, "backup.7z");
+        File.WriteAllBytes(source, new byte[100]);
+
+        var result = ArchiveVolumeWriter.Split(source, target, 1024 * 1024, CancellationToken.None);
+
+        Assert.Equal(target, result);
+        Assert.True(File.Exists(target));
+        Assert.False(File.Exists(target + ".001"));
+    }
+
+    [Fact]
     public void A_collision_does_not_replace_existing_parts_or_leave_new_ones()
     {
         var source = Path.Combine(_work, "source.tmp");
