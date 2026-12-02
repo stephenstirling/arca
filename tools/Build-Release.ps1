@@ -31,6 +31,11 @@ dotnet publish (Join-Path $repo 'src/Arca') -c Release -r win-x64 --self-contain
     -p:Version=$Version -p:IncludeSourceRevisionInInformationalVersion=false -o $stage
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
 
+# Build the native IExplorerCommand COM server used by Windows 11 File Explorer.
+& msbuild (Join-Path $repo "src/Arca.Shell/ArcaShell.vcxproj") /m /p:Configuration=Release /p:Platform=x64 "/p:OutDir=$stage\"
+if ($LASTEXITCODE -ne 0) { throw "Building ArcaShell.dll failed ($LASTEXITCODE)" }
+if (-not (Test-Path (Join-Path $stage "ArcaShell.dll"))) { throw "ArcaShell.dll was not built into the release." }
+
 # Debug symbols are not needed to run Arca.
 Get-ChildItem $stage -Filter *.pdb -File | Remove-Item
 
