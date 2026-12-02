@@ -18,12 +18,18 @@ internal static class Associations
         try
         {
             bool changed = false;
+            var settings = SettingsStore.Load();
             var plan = FileAssociations.Plan(exe).ToList();
-            var shellDll = Path.Combine(AppContext.BaseDirectory, "ArcaShell.dll");
-            if (SettingsStore.Load().ExplorerMenu && File.Exists(shellDll))
-                plan.AddRange(FileAssociations.ModernContextMenuPlan(exe, shellDll));
+            if (settings.ExplorerMenu)
+            {
+                changed = RemoveLegacyExplorerMenu();
+                plan.Add(new RegistryEntry(FileAssociations.ShellExecutableKey, "Executable", exe));
+            }
             else
+            {
                 changed = RemoveExplorerMenu();
+                SparsePackage.Unregister();
+            }
             foreach (var entry in plan)
             {
                 using var key = Registry.CurrentUser.CreateSubKey(entry.Key, writable: true);
@@ -32,11 +38,24 @@ internal static class Associations
                 changed = true;
             }
             // Explorer caches associations; without this the new entry appears only after sign-out.
+            if (settings.ExplorerMenu) SparsePackage.Register();
             if (changed) NotifyShell();
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
         {
         }
+    }
+
+    /// <summary>Removes the previous registry-based menu entries, leaving the sparse-package integration intact.</summary>
+    private static bool RemoveLegacyExplorerMenu()
+    {
+        bool removed = false;
+        foreach (var key in FileAssociations.LegacyContextMenuKeys)
+        {
+            using (var existing = Registry.CurrentUser.OpenSubKey(key)) removed |= existing is not null;
+            Registry.CurrentUser.DeleteSubKeyTree(key, throwOnMissingSubKey: false);
+        }
+        return removed;
     }
 
     /// <summary>Takes Arca out of File Explorer's right-click menu; true when there was something to remove.</summary>
@@ -57,7 +76,12 @@ internal static class Associations
         try
         {
             if (on) Register();
-            else if (RemoveExplorerMenu()) NotifyShell();
+            else
+            {
+                bool removed = RemoveExplorerMenu();
+                SparsePackage.Unregister();
+                if (removed) NotifyShell();
+            }
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
         {
@@ -69,6 +93,7 @@ internal static class Associations
     {
         var hkcu = Registry.CurrentUser;
         RemoveExplorerMenu();
+        SparsePackage.Unregister();
         hkcu.DeleteSubKeyTree(FileAssociations.ProgIdKey, throwOnMissingSubKey: false);
         hkcu.DeleteSubKeyTree(FileAssociations.ApplicationKey, throwOnMissingSubKey: false);
         hkcu.DeleteSubKeyTree(FileAssociations.CapabilitiesKey, throwOnMissingSubKey: false);
