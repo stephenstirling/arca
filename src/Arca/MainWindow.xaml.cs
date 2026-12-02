@@ -383,6 +383,8 @@ public sealed partial class MainWindow : Window
             SelectedIndex = 0,
             MinWidth = 170,
         };
+        var volumeSizeBox = new TextBox { Header = "Split into volumes (MB)", PlaceholderText = "Leave blank for one file", Width = 190 };
+        var volumeHint = new TextBlock { Text = "Available for 7Z. Parts are saved as .001, .002, and so on.", TextWrapping = TextWrapping.Wrap, Opacity = 0.75 };
         var passwordBox = new PasswordBox { Header = "Password (optional)", MinWidth = 200 };
         var repeatBox = new PasswordBox { Header = "Type it again", MinWidth = 200 };
         var passwordHint = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.75 };
@@ -395,6 +397,9 @@ public sealed partial class MainWindow : Window
             var format = CreateFormats[Math.Max(0, formatBox.SelectedIndex)];
             nameBox.Text = StripArchiveExtension(nameBox.Text.Trim()) + ArchiveWriter.Extension(format);
             levelBox.IsEnabled = format != CreateFormat.Tar;   // plain TAR isn't compressed
+            volumeSizeBox.IsEnabled = format == CreateFormat.SevenZip;
+            if (!volumeSizeBox.IsEnabled) volumeSizeBox.Text = "";
+            volumeHint.Opacity = volumeSizeBox.IsEnabled ? 0.75 : 0.4;
             UpdatePasswordHint();
         };
         passwordBox.PasswordChanged += (_, _) => UpdatePasswordHint();
@@ -440,6 +445,8 @@ public sealed partial class MainWindow : Window
         panel.Children.Add(summary);
         panel.Children.Add(nameBox);
         panel.Children.Add(options);
+        panel.Children.Add(volumeSizeBox);
+        panel.Children.Add(volumeHint);
         panel.Children.Add(passwords);
         panel.Children.Add(passwordHint);
         panel.Children.Add(new TextBlock { Text = "Save in", Margin = new Thickness(0, 0, 0, -8) });
@@ -478,7 +485,17 @@ public sealed partial class MainWindow : Window
             if (!name.EndsWith(ArchiveWriter.Extension(format), StringComparison.OrdinalIgnoreCase))
                 name = StripArchiveExtension(name) + ArchiveWriter.Extension(format);
             var candidate = Path.Combine(saveIn, name);
-            if (File.Exists(candidate) || Directory.Exists(candidate))
+            var volumeText = volumeSizeBox.Text.Trim();
+            if (volumeText.Length > 0 &&
+                (!long.TryParse(volumeText, out var volumeMb) || volumeMb < 1 || volumeMb > 1_048_576))
+            {
+                problem.Message = "Enter a whole volume size between 1 and 1,048,576 MB, or leave it blank.";
+                problem.IsOpen = true;
+                args.Cancel = true;
+                return;
+            }
+            if (File.Exists(candidate) || Directory.Exists(candidate) ||
+                (volumeText.Length > 0 && (File.Exists(candidate + ".001") || Directory.Exists(candidate + ".001"))))
             {
                 problem.Message = $"{name} already exists there. Choose another name or place.";
                 problem.IsOpen = true;
@@ -495,6 +512,8 @@ public sealed partial class MainWindow : Window
             Format = CreateFormats[Math.Max(0, formatBox.SelectedIndex)],
             Level = PackLevels[Math.Max(0, levelBox.SelectedIndex)],
             Password = passwordBox.IsEnabled && passwordBox.Password.Length > 0 ? passwordBox.Password : null,
+            VolumeSizeBytes = long.TryParse(volumeSizeBox.Text.Trim(), out var volumeMb) && volumeMb > 0
+                ? checked(volumeMb * 1024L * 1024L) : 0,
         };
         var archiveName = Path.GetFileName(target);
 
@@ -529,8 +548,19 @@ public sealed partial class MainWindow : Window
         await LoadAsync(result.ArchivePath, createOptions.Password);
 
         long size = 0;
-        try { size = new FileInfo(result.ArchivePath).Length; } catch (IOException) { }
-        var message = $"{result.FilesAdded:N0} {Plural(result.FilesAdded, "file")} ({ArchiveService.FormatBytes(result.BytesAdded)}) packed into {ArchiveService.FormatBytes(size)}.";
+        int volumeCount = 1;
+        try
+        {
+            if (_listing is { Parts.Count: > 1 } listing)
+            {
+                volumeCount = listing.Parts.Count;
+                size = listing.Parts.Sum(p => new FileInfo(p).Length);
+            }
+            else size = new FileInfo(result.ArchivePath).Length;
+        }
+        catch (IOException) { }
+        var volumeSummary = volumeCount > 1 ? $" across {volumeCount:N0} volumes" : "";
+        var message = $"{result.FilesAdded:N0} {Plural(result.FilesAdded, "file")} ({ArchiveService.FormatBytes(result.BytesAdded)}) packed into {ArchiveService.FormatBytes(size)}{volumeSummary}.";
         if (result.Skipped.Count > 0)
         {
             var examples = string.Join("\n", result.Skipped.Take(5).Select(s => $"• {s.Path}: {s.Reason}"));
