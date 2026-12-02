@@ -54,6 +54,7 @@ internal static class SparsePackage
             "$marker = '" + Escape(marker) + "'; " +
             "if ($package -and (($package.InstallLocation -eq '" + Escape(external) + "' -or ((Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq '" + Escape(external) + "'))))) { " +
             "New-Item -ItemType Directory -Force (Split-Path $marker) | Out-Null; Set-Content -Path $marker -Value '" + Escape(external) + "'; exit 0 }; " +
+            "if ($package) { Remove-AppxPackage -Package $package.PackageFullName -ErrorAction Stop }; " +
             "Add-AppxPackage -Path '" + Escape(package) + "' -ExternalLocation '" + Escape(external) + "' -ForceUpdateFromAnyVersion -ErrorAction Stop; " +
             "New-Item -ItemType Directory -Force (Split-Path $marker) | Out-Null; Set-Content -Path $marker -Value '" + Escape(external) + "'";
         return RunPowerShell(script, "register");

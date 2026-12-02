@@ -41,6 +41,8 @@ try {
     if (Test-Path $upgrade) { Remove-Item $upgrade -Recurse -Force }
     Copy-Item $external $upgrade -Recurse
     $updatedPackage = Join-Path $upgrade (Split-Path $package -Leaf)
+    # The same package version cannot move to a new external location in place (0x80073D0B); Arca removes the old registration first.
+    Remove-AppxPackage -Package $registered.PackageFullName
     Add-AppxPackage -Path $updatedPackage -ExternalLocation $upgrade -ForceUpdateFromAnyVersion
     $updated = Get-AppxPackage -Name $packageName
     if (-not $updated) { throw 'Package disappeared during the versioned-folder update.' }
