@@ -13,6 +13,7 @@ public enum CreateFormat
     TarGz,
     TarBz2,
     SevenZip,
+    Rar,
 }
 
 public enum PackLevel
@@ -43,6 +44,10 @@ public sealed record CreateOptions
 
     /// <summary>Optional maximum volume size in bytes. Supported for 7z archives; zero means one file.</summary>
     public long VolumeSizeBytes { get; init; }
+
+    public bool RarSolid { get; init; } = true;
+    public int RarRecoveryRecordPercent { get; init; } = 5;
+    public string? RarPath { get; init; }
 }
 
 public sealed class CreateResult
@@ -67,6 +72,7 @@ public static class ArchiveWriter
         CreateFormat.TarGz => ".tar.gz",
         CreateFormat.TarBz2 => ".tar.bz2",
         CreateFormat.SevenZip => ".7z",
+        CreateFormat.Rar => ".rar",
         _ => ".zip",
     };
 
@@ -76,6 +82,7 @@ public static class ArchiveWriter
         CreateFormat.TarGz => "TAR.GZ",
         CreateFormat.TarBz2 => "TAR.BZ2",
         CreateFormat.SevenZip => "7Z",
+        CreateFormat.Rar => "RAR5",
         _ => "ZIP",
     };
 
@@ -121,10 +128,12 @@ public static class ArchiveWriter
         bool encrypted = !string.IsNullOrEmpty(options.Password);
         if (options.VolumeSizeBytes < 0)
             throw new ArgumentOutOfRangeException(nameof(options), "Volume size cannot be negative.");
-        if (options.VolumeSizeBytes > 0 && options.Format != CreateFormat.SevenZip)
-            throw new ArgumentException("Split volumes are currently supported for 7Z archives only.", nameof(options));
+        if (options.VolumeSizeBytes > 0 && options.Format is not (CreateFormat.SevenZip or CreateFormat.Rar))
+            throw new ArgumentException("Split volumes are currently supported for 7Z and RAR archives only.", nameof(options));
         if (options.VolumeSizeBytes > 0 && options.VolumeSizeBytes < 1024 * 1024)
             throw new ArgumentException("Choose a volume size of at least 1 MB.", nameof(options));
+        if (options.RarRecoveryRecordPercent is < 0 or > 100)
+            throw new ArgumentOutOfRangeException(nameof(options), "RAR recovery record size must be between 0 and 100 percent.");
         if (encrypted && !SupportsPassword(options.Format))
             throw new ArgumentException($"{DisplayName(options.Format)} archives can't have a password. Choose ZIP or 7Z.", nameof(options));
 
@@ -144,6 +153,12 @@ public static class ArchiveWriter
 
         try
         {
+            if (options.Format == CreateFormat.Rar)
+            {
+                result.ArchivePath = RarCli.Create(options.RarPath ?? RarCli.FindExecutable(), target, temp, options, plan, result, progress, cancellationToken);
+                return result;
+            }
+
             if (options.Format == CreateFormat.SevenZip || encrypted)
             {
                 SevenZipCli.Create(options.SevenZipPath ?? SevenZipCli.DefaultPath, temp, options, plan, result, progress, cancellationToken);
