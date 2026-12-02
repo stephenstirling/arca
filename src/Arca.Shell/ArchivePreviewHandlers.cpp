@@ -5,6 +5,7 @@
 #include <thumbcache.h>
 #include <shlwapi.h>
 #include <propsys.h>
+#include <propkey.h>
 #include <oleidl.h>
 #include <algorithm>
 #include <atomic>
@@ -373,6 +374,132 @@ private:
     RECT rect_{};
 };
 
+
+class PropertyHandler final : public IPropertyStore, public IInitializeWithStream, public IInitializeWithFile, private InitStream {
+public:
+    PropertyHandler() { ++g_objects; }
+    ~PropertyHandler() { --g_objects; }
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
+        if (!out) return E_POINTER;
+        *out = nullptr;
+        if (iid == IID_IUnknown || iid == IID_IPropertyStore) *out = static_cast<IPropertyStore*>(this);
+        else if (iid == IID_IInitializeWithStream) *out = static_cast<IInitializeWithStream*>(this);
+        else if (iid == IID_IInitializeWithFile) *out = static_cast<IInitializeWithFile*>(this);
+        else return E_NOINTERFACE;
+        AddRef();
+        return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        ULONG remaining = --refs_;
+        if (!remaining) delete this;
+        return remaining;
+    }
+    HRESULT STDMETHODCALLTYPE Initialize(IStream* stream, DWORD) override {
+        return SetStream(stream, L"");
+    }
+    HRESULT STDMETHODCALLTYPE Initialize(LPCWSTR path, DWORD) override {
+        if (!path) return E_POINTER;
+        IStream* stream = OpenPath(path);
+        if (!stream) return HRESULT_FROM_WIN32(ERROR_OPEN_FAILED);
+        HRESULT hr = SetStream(stream, path);
+        stream->Release();
+        return hr;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetCount(DWORD* count) override {
+        if (!count) return E_POINTER;
+        *count = static_cast<DWORD>(_countof(keys_));
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetAt(DWORD index, PROPERTYKEY* key) override {
+        if (!key) return E_POINTER;
+        if (index >= _countof(keys_)) return E_INVALIDARG;
+        *key = keys_[index];
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetValue(REFPROPERTYKEY key, PROPVARIANT* value) override {
+        if (!value) return E_POINTER;
+        PropVariantInit(value);
+        HRESULT hr = LoadInfo();
+        if (FAILED(hr)) return hr;
+
+        std::wstring text;
+        if (IsEqualPropertyKey(key, PKEY_Title) || IsEqualPropertyKey(key, PKEY_ItemTypeText)) {
+            text = info_.recognized ? info_.format + L" archive" : L"Unrecognized archive";
+        } else if (IsEqualPropertyKey(key, PKEY_Subject)) {
+            text = L"Entries: " + info_.entries + L"; Files: " + info_.files + L"; Folders: " + info_.folders;
+        } else if (IsEqualPropertyKey(key, PKEY_Comment)) {
+            text = L"Format: " + info_.format + L"; Size: " + info_.size +
+                L"; Encrypted entries: " + info_.encryption +
+                L"; Multipart: " + info_.multipart +
+                L"; Integrity: Not tested";
+        } else {
+            return S_OK;
+        }
+
+        const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+        value->pwszVal = static_cast<PWSTR>(CoTaskMemAlloc(bytes));
+        if (!value->pwszVal) return E_OUTOFMEMORY;
+        memcpy(value->pwszVal, text.c_str(), bytes);
+        value->vt = VT_LPWSTR;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE SetValue(REFPROPERTYKEY, REFPROPVARIANT) override {
+        return E_ACCESSDENIED;
+    }
+    HRESULT STDMETHODCALLTYPE Commit() override {
+        return S_OK;
+    }
+
+private:
+    std::atomic<ULONG> refs_{1};
+    static const PROPERTYKEY keys_[4];
+};
+
+const PROPERTYKEY PropertyHandler::keys_[4] = {
+    PKEY_Title,
+    PKEY_Subject,
+    PKEY_Comment,
+    PKEY_ItemTypeText
+};
+
+class PropertyHandlerFactory final : public IClassFactory {
+public:
+    PropertyHandlerFactory() { ++g_objects; }
+    ~PropertyHandlerFactory() { --g_objects; }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
+        if (!out) return E_POINTER;
+        *out = nullptr;
+        if (iid == IID_IUnknown || iid == IID_IClassFactory) *out = static_cast<IClassFactory*>(this);
+        else return E_NOINTERFACE;
+        AddRef();
+        return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        ULONG remaining = --refs_;
+        if (!remaining) delete this;
+        return remaining;
+    }
+    HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* outer, REFIID iid, void** out) override {
+        if (outer) return CLASS_E_NOAGGREGATION;
+        auto instance = new (std::nothrow) PropertyHandler();
+        if (!instance) return E_OUTOFMEMORY;
+        HRESULT hr = instance->QueryInterface(iid, out);
+        instance->Release();
+        return hr;
+    }
+    HRESULT STDMETHODCALLTYPE LockServer(BOOL lock) override {
+        if (lock) ++g_locks;
+        else --g_locks;
+        return S_OK;
+    }
+private:
+    std::atomic<ULONG> refs_{1};
+};
+
 class HandlerFactory final : public IClassFactory {
 public:
     explicit HandlerFactory(bool preview) : preview_(preview) { ++g_objects; }
@@ -413,6 +540,15 @@ extern "C" HRESULT ArcaCreateThumbnailFactory(REFIID iid, void** out) {
 
 extern "C" HRESULT ArcaCreatePreviewFactory(REFIID iid, void** out) {
     auto factory = new (std::nothrow) HandlerFactory(true);
+    if (!factory) return E_OUTOFMEMORY;
+    HRESULT hr = factory->QueryInterface(iid, out);
+    factory->Release();
+    return hr;
+}
+
+
+extern "C" HRESULT ArcaCreatePropertyFactory(REFIID iid, void** out) {
+    auto factory = new (std::nothrow) PropertyHandlerFactory();
     if (!factory) return E_OUTOFMEMORY;
     HRESULT hr = factory->QueryInterface(iid, out);
     factory->Release();
