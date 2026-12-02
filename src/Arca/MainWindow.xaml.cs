@@ -367,7 +367,7 @@ public sealed partial class MainWindow : Window
         if (folder is not null) await CreateArchiveAsync(new List<string> { folder });
     }
 
-    private static readonly CreateFormat[] CreateFormats = { CreateFormat.Zip, CreateFormat.SevenZip, CreateFormat.Rar, CreateFormat.TarGz, CreateFormat.TarBz2, CreateFormat.Tar };
+    private static readonly CreateFormat[] CreateFormats = { CreateFormat.Zip, CreateFormat.Zipx, CreateFormat.SevenZip, CreateFormat.Rar, CreateFormat.TarGz, CreateFormat.TarBz2, CreateFormat.Tar };
     private static readonly PackLevel[] PackLevels = { PackLevel.Normal, PackLevel.Maximum, PackLevel.Fast, PackLevel.Store };
 
     /// <summary>Asks for a name, format and place, makes the archive, then opens it.</summary>
@@ -604,7 +604,7 @@ public sealed partial class MainWindow : Window
 
     private static string StripArchiveExtension(string name)
     {
-        foreach (var ext in new[] { ".tar.gz", ".tar.bz2", ".tgz", ".tar", ".zip", ".7z" })
+        foreach (var ext in new[] { ".tar.gz", ".tar.bz2", ".tgz", ".tar", ".zipx", ".zip", ".7z" })
             if (name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) return name[..^ext.Length];
         return name;
     }

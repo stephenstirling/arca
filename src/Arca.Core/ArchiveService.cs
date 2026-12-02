@@ -36,6 +36,9 @@ public static class ArchiveService
         if (tooMany)
             warnings.Add(new ArchiveWarning("too-many-entries", $"This archive holds more than {limits.MaxEntries:N0} entries. Only the first {limits.MaxEntries:N0} are shown, and extracting it will stop at that limit."));
 
+        if (format == ArchiveFormat.Ace)
+            warnings.Add(new ArchiveWarning("legacy-ace", "ACE is a legacy archive format. Extract only archives from sources you trust; Arca still applies path and extraction-size safety checks."));
+
         var unsafeEntries = entries.Where(e => e.UnsafeReason is not null).ToList();
         if (unsafeEntries.Count > 0)
             warnings.Add(new ArchiveWarning("unsafe-path",
@@ -307,10 +310,10 @@ public static class ArchiveService
     /// </summary>
     private static bool Walk(VolumeSet set, ArchiveFormat format, ReaderOptions readerOptions, Func<IEntry, Func<Stream>, bool> handle)
     {
-        if (format is ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz)
+        if (format is ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz or ArchiveFormat.Ace)
         {
             using var stream = OpenWhole(set);
-            using var streamReader = ReaderFactory.Open(stream, readerOptions);
+            using var streamReader = ReaderFactory.OpenReader(stream, readerOptions);
             while (streamReader.MoveToNextEntry())
             {
                 if (!handle(streamReader.Entry, () => streamReader.OpenEntryStream())) break;
@@ -324,13 +327,13 @@ public static class ArchiveService
         if (set.Kind is VolumeKind.Split or VolumeKind.Single)
         {
             using var stream = OpenWhole(set);
-            using var joined = ArchiveFactory.Open(stream, readerOptions);
+            using var joined = ArchiveFactory.OpenArchive(stream, readerOptions);
             Walk(joined, handle);
             return joined.IsSolid;
         }
 
         // RAR volumes and spanned ZIPs: SharpCompress finds the other parts itself from the one it is given.
-        using var archive = ArchiveFactory.Open(set.OpenPath, readerOptions);
+        using var archive = ArchiveFactory.OpenArchive(set.OpenPath, readerOptions);
         Walk(archive, handle);
         return archive.IsSolid;
     }

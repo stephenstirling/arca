@@ -54,6 +54,22 @@ public sealed class ArchiveServiceTests : IDisposable
     }
 
     [Fact]
+    public void Opens_and_extracts_zipx_extension_as_a_zip_container()
+    {
+        var zipx = MakeZip("advanced.zipx", ("folder/readme.txt", Text("ZIPX content")));
+        var listing = ArchiveService.List(zipx);
+        var output = OutDir("zipx-out");
+
+        Assert.Equal(ArchiveFormat.Zip, listing.Format);
+        Assert.Contains(listing.Entries, e => e.Path == "folder/readme.txt");
+
+        var result = ArchiveService.Extract(zipx, output, new ExtractOptions { SmartFolder = false });
+
+        Assert.True(result.Completed);
+        Assert.Equal("ZIPX content", File.ReadAllText(Path.Combine(output, "folder", "readme.txt")));
+    }
+
+    [Fact]
     public void Smart_extract_wraps_several_top_level_items_in_a_folder_named_after_the_archive()
     {
         var zip = MakeZip("photos.zip", ("a.txt", Text("A")), ("b.txt", Text("B")));

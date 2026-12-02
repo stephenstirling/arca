@@ -43,6 +43,7 @@ public sealed class ArchiveWriterTests : IDisposable
 
     [Theory]
     [InlineData(CreateFormat.Zip, ArchiveFormat.Zip)]
+    [InlineData(CreateFormat.Zipx, ArchiveFormat.Zip)]
     [InlineData(CreateFormat.Tar, ArchiveFormat.Tar)]
     [InlineData(CreateFormat.TarGz, ArchiveFormat.Gzip)]
     [InlineData(CreateFormat.TarBz2, ArchiveFormat.Bzip2)]

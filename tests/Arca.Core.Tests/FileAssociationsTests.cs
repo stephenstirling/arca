@@ -27,6 +27,13 @@ public class FileAssociationsTests
     }
 
     [Fact]
+    public void Offers_ACE_and_ZIPX_in_Open_With()
+    {
+        Assert.Contains(".ace", FileAssociations.Extensions);
+        Assert.Contains(".zipx", FileAssociations.Extensions);
+    }
+
+    [Fact]
     public void Registered_application_points_at_the_capabilities_key()
     {
         var plan = FileAssociations.Plan(Exe);

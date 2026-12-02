@@ -59,6 +59,7 @@ bool ReadAt(IStream* stream, ULONGLONG offset, void* buffer, ULONG bytes) {
 std::wstring DetectFormat(const BYTE* data, size_t size) {
     if (size >= 6 && memcmp(data, "7z\xBC\xAF\x27\x1C", 6) == 0) return L"7-Zip";
     if (size >= 7 && memcmp(data, "Rar!\x1A\x07", 6) == 0) return L"RAR";
+    if (size >= 14 && memcmp(data + 7, "**ACE**", 7) == 0) return L"ACE";   // after crc16, header size, type and flags
     if (size >= 4 && data[0] == 'P' && data[1] == 'K' &&
         ((data[2] == 3 && data[3] == 4) || (data[2] == 5 && data[3] == 6) || (data[2] == 7 && data[3] == 8))) return L"ZIP";
     if (size >= 2 && data[0] == 0x1F && data[1] == 0x8B) return L"GZIP";
@@ -238,6 +239,7 @@ public:
         if (info_.format == L"ZIP") background = RGB(35, 86, 145);
         else if (info_.format == L"7-Zip") background = RGB(42, 112, 91);
         else if (info_.format == L"RAR") background = RGB(137, 76, 48);
+        else if (info_.format == L"ACE") background = RGB(126, 86, 48);
         else if (info_.format == L"TAR" || info_.format == L"GZIP" || info_.format == L"BZIP2" || info_.format == L"XZ") background = RGB(104, 76, 143);
         DWORD dibColor = (GetRValue(background) << 16) | (GetGValue(background) << 8) | GetBValue(background);
         std::fill_n(static_cast<DWORD*>(pixels), static_cast<size_t>(side) * side, dibColor);
