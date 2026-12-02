@@ -55,6 +55,21 @@ Use a folder containing valid ZIP, 7z, RAR, and TAR-family archives, plus a trun
 The native handler reads only a bounded header and, for ZIP, a bounded central-directory region. It never extracts archive entries. ZIP entry counts and encryption are reported only when the central directory can be parsed; other formats explicitly report unavailable metadata rather than guessing. Integrity is never claimed without a full test in Arca.
 
 Interactive validation is required on Windows 11. Confirm both thumbnail and Preview pane behavior after package registration, after an Integra versioned update, and after unregistering the package. Also confirm that turning off the existing Explorer integration setting removes the handlers after the package is unregistered.
+## Native archive properties
+
+Open **Properties > Details** for valid ZIP, 7z, RAR, TAR-family, GZIP, BZIP2, and XZ archives.
+
+| Property surface | Expected result |
+|---|---|
+| Details tab: Title / Item type | Identifies the detected archive format |
+| Details tab: Subject | Shows the entry, file, and folder counts when available |
+| Details tab: Comments | Shows format, archive size, encryption status, multipart status, and "Integrity: Not tested" |
+| Explorer Details pane / Windows Search | Uses the same read-only property values when the shell requests them |
+| Password-protected or malformed archive | Reports only metadata that can be established safely; unavailable values are not guessed |
+| Ordinary file renamed with an archive extension | Reports an unrecognized archive rather than trusting the extension |
+
+The property handler is read-only. It does not write metadata into archives, extract files, or run archive contents. Parsing is bounded and reuses the same conservative ZIP metadata inspection as the Explorer Preview handler. Confirm that Explorer remains responsive when selecting large archives and that Properties does not modify the archive's timestamp or contents.
+
 ## Update and removal checks
 
 1. Install or extract Arca into version folder A and enable the modern Explorer menu.
