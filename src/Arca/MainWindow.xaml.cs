@@ -1298,48 +1298,95 @@ public sealed partial class MainWindow : Window
 
     private void Root_DragOver(object sender, DragEventArgs e)
     {
-        // Files dragged out of the list and back in would be added to the archive they came from.
-        if (_draggingOut)
+        // Do not advertise a drop while an operation is running, or accept our own delayed drag-out data.
+        if (_busy || _draggingOut || !e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             e.AcceptedOperation = DataPackageOperation.None;
             return;
         }
         e.AcceptedOperation = DataPackageOperation.Copy;
-        e.DragUIOverride.Caption = "Open, or pack into a new archive";
+        e.DragUIOverride.Caption = _listing is null
+            ? "Open an archive, or create one from these files"
+            : "Open, add to this archive, or create a new archive";
     }
 
     private async void Root_Drop(object sender, DragEventArgs e)
     {
-        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-        var items = await e.DataView.GetStorageItemsAsync();
-        var paths = items.Select(i => i.Path).Where(p => !string.IsNullOrEmpty(p)).ToList();
-        if (paths.Count == 0) return;
+        e.Handled = true;
+        if (_busy || _draggingOut || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        try
+        {
+            var items = await e.DataView.GetStorageItemsAsync();
+            var paths = items.Select(i => i.Path)
+                .Where(p => !string.IsNullOrWhiteSpace(p) && (File.Exists(p) || Directory.Exists(p)))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (paths.Count == 0) return;
 
-        // One archive: open it. Anything else (files, folders, several archives): add it to the open archive, or pack it.
-        if (paths.Count == 1 && File.Exists(paths[0]) && IsReadableArchive(paths[0]))
-        {
-            await LoadAsync(paths[0]);
-            return;
-        }
-        if (_listing is not null && EditProblem() is null)
-        {
-            var dialog = new ContentDialog
+            // A single archive opens directly. Files and folders can be packed or added to the folder being viewed.
+            if (paths.Count == 1 && File.Exists(paths[0]) && IsReadableArchive(paths[0]))
             {
-                Title = paths.Count == 1 ? $"Add {Path.GetFileName(Path.TrimEndingDirectorySeparator(paths[0]))}?" : $"Add {paths.Count} items?",
-                Content = $"Add to {Path.GetFileName(_listing.ArchivePath)}{(_current is { IsRoot: false } c ? $", in the {c.Name} folder" : "")}, or make a new archive from them?",
-                PrimaryButtonText = "Add to this archive",
-                SecondaryButtonText = "New archive",
-                CloseButtonText = "Cancel",
-                DefaultButton = ContentDialogButton.Primary,
-                XamlRoot = Root.XamlRoot,
-                RequestedTheme = Root.ActualTheme,
-            };
-            var choice = await dialog.ShowAsync();
-            if (choice == ContentDialogResult.Primary) await AddToArchiveAsync(paths);
-            else if (choice == ContentDialogResult.Secondary) await CreateArchiveAsync(paths);
-            return;
+                await LoadAsync(paths[0]);
+                return;
+            }
+            if (_listing is not null && EditProblem() is null)
+            {
+                var dialog = new ContentDialog
+                {
+                    Title = paths.Count == 1 ? $"Add {Path.GetFileName(Path.TrimEndingDirectorySeparator(paths[0]))}?" : $"Add {paths.Count} items?",
+                    Content = $"Add to {Path.GetFileName(_listing.ArchivePath)}{(_current is { IsRoot: false } current ? $", in the {current.Name} folder" : "")}, or make a new archive from them?",
+                    PrimaryButtonText = "Add to this archive",
+                    SecondaryButtonText = "New archive",
+                    CloseButtonText = "Cancel",
+                    DefaultButton = ContentDialogButton.Primary,
+                    XamlRoot = Root.XamlRoot,
+                    RequestedTheme = Root.ActualTheme,
+                };
+                var choice = await dialog.ShowAsync();
+                if (choice == ContentDialogResult.Primary) await AddToArchiveAsync(paths);
+                else if (choice == ContentDialogResult.Secondary) await CreateArchiveAsync(paths);
+                return;
+            }
+            await CreateArchiveAsync(paths);
         }
-        await CreateArchiveAsync(paths);
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ShowMessage(InfoBarSeverity.Error, "Couldn't process the dropped items", ex.Message);
+        }
+    }
+
+    /// <summary>Dropping files or folders onto an archive folder adds them at that exact path.</summary>
+    private void EntryRow_DragOver(object sender, DragEventArgs e)
+    {
+        var row = (sender as FrameworkElement)?.DataContext as EntryRow;
+        bool canAdd = !_busy && !_draggingOut && FindBox.Text.Trim().Length == 0
+            && row?.Node is { IsFolder: true, UnsafeReason: null } && EditProblem() is null
+            && e.DataView.Contains(StandardDataFormats.StorageItems);
+        e.AcceptedOperation = canAdd ? DataPackageOperation.Copy : DataPackageOperation.None;
+        if (canAdd) e.DragUIOverride.Caption = $"Add to {row!.Node!.Name}";
+        e.Handled = true;
+    }
+
+    private async void EntryRow_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        var row = (sender as FrameworkElement)?.DataContext as EntryRow;
+        if (_busy || _draggingOut || FindBox.Text.Trim().Length > 0
+            || row?.Node is not { IsFolder: true, UnsafeReason: null } folder
+            || EditProblem() is not null || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        try
+        {
+            var items = await e.DataView.GetStorageItemsAsync();
+            var paths = items.Select(i => i.Path)
+                .Where(p => !string.IsNullOrWhiteSpace(p) && (File.Exists(p) || Directory.Exists(p)))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (paths.Count > 0) await AddToArchiveAsync(paths, folder.FullPath);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ShowMessage(InfoBarSeverity.Error, $"Couldn't add items to {folder.Name}", ex.Message);
+        }
     }
 
     // ---------- Changing the open archive ----------
@@ -1367,7 +1414,7 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Adds files and folders into the folder being shown, after asking about anything they would replace.</summary>
-    private async Task AddToArchiveAsync(IReadOnlyList<string> sources)
+    private async Task AddToArchiveAsync(IReadOnlyList<string> sources, string? targetFolder = null)
     {
         if (_listing is not { } listing || _busy) return;
         if (EditProblem() is { } problem)
@@ -1375,7 +1422,7 @@ public sealed partial class MainWindow : Window
             ShowMessage(InfoBarSeverity.Informational, "This archive can't be changed", problem);
             return;
         }
-        var into = CurrentFolderPath;
+        var into = targetFolder ?? CurrentFolderPath;
 
         // New files are encrypted like the ones already there, which needs the archive's own password.
         if (listing.Entries.Any(x => x.IsEncrypted))

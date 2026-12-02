@@ -80,3 +80,21 @@ The property handler is read-only. It does not write metadata into archives, ext
 6. Re-enable it, then use Arca's normal uninstall/unregister path and confirm `Get-AppxPackage -Name StephenStirling.Arca` returns no package.
 
 Record Windows version/build, Arca version, and any deployment error from the AppX deployment log if a step fails. Do not merge until the automated Windows build/package checks and this interactive matrix have passed.
+
+
+## Drag-and-drop archive editing
+
+Use a writable ZIP, 7z, or plain TAR archive containing at least two folders.
+
+| Drag source | Drop target | Expected result |
+|---|---|---|
+| One archive in Explorer | Empty Arca window | Archive opens without extracting |
+| Files or folders in Explorer | Empty Arca window | New archive flow opens |
+| Files or folders in Explorer | Arca window with a writable archive open | Arca asks whether to add them to the open archive or create a new archive |
+| Files or folders in Explorer | A folder row inside a writable archive | Items are added directly inside that folder, not the currently viewed folder |
+| Files or folders in Explorer | A file row, parent row, or non-editable archive | Drop is rejected |
+| Selected archive entries | Explorer folder or desktop | Entries are extracted to temporary drag staging and copied to the destination |
+| Selected encrypted entries without a known password | Explorer folder or desktop | Drag is rejected with guidance to use Extract To first |
+| Any item while Arca is busy | Arca window or archive folder row | Drop is rejected; the running operation is not interrupted |
+
+For folder-row drops, verify that replacement confirmation names the paths inside the target folder and that the archive reopens at the same folder after the operation. Also verify that dragging files out and dropping them back into Arca does not accidentally add the extracted staging copies to the source archive.
