@@ -201,8 +201,6 @@ public:
         if (iid == IID_IUnknown || iid == IID_IThumbnailProvider) *out = static_cast<IThumbnailProvider*>(this);
         else if (iid == IID_IInitializeWithStream) *out = static_cast<IInitializeWithStream*>(this);
         else if (iid == IID_IInitializeWithFile) *out = static_cast<IInitializeWithFile*>(this);
-        else if (iid == IID_IObjectWithSite) *out = static_cast<IObjectWithSite*>(this);
-        else if (iid == IID_IOleWindow) *out = static_cast<IOleWindow*>(this);
         else return E_NOINTERFACE;
         AddRef(); return S_OK;
     }
@@ -273,6 +271,8 @@ public:
         if (iid == IID_IUnknown || iid == IID_IPreviewHandler) *out = static_cast<IPreviewHandler*>(this);
         else if (iid == IID_IInitializeWithStream) *out = static_cast<IInitializeWithStream*>(this);
         else if (iid == IID_IInitializeWithFile) *out = static_cast<IInitializeWithFile*>(this);
+        else if (iid == IID_IObjectWithSite) *out = static_cast<IObjectWithSite*>(this);
+        else if (iid == IID_IOleWindow) *out = static_cast<IOleWindow*>(this);
         else return E_NOINTERFACE;
         AddRef(); return S_OK;
     }
@@ -282,7 +282,7 @@ public:
     HRESULT STDMETHODCALLTYPE Initialize(LPCWSTR path, DWORD) override {
         if (!path) return E_POINTER;
         IStream* stream = OpenPath(path);
-        if (!stream) return HRESULT_FROM_WIN32(GetLastError());
+        if (!stream) return HRESULT_FROM_WIN32(ERROR_OPEN_FAILED);
         HRESULT hr = SetStream(stream, path); stream->Release(); return hr;
     }
     HRESULT STDMETHODCALLTYPE SetSite(IUnknown* site) override {
