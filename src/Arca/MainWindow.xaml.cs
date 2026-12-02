@@ -223,6 +223,20 @@ public sealed partial class MainWindow : Window
         TotalText.Text = $"Total {folders:N0} {Plural(folders, "folder")} and {total:N0} bytes in {fileCount:N0} {Plural(fileCount, "file")}";
     }
 
+    private static string UniqueFilePath(string path)
+    {
+        if (!File.Exists(path) && !Directory.Exists(path)) return path;
+
+        var directory = Path.GetDirectoryName(path) ?? Environment.CurrentDirectory;
+        var stem = Path.GetFileNameWithoutExtension(path);
+        var extension = Path.GetExtension(path);
+        for (var index = 2; ; index++)
+        {
+            var candidate = Path.Combine(directory, $"{stem} ({index}){extension}");
+            if (!File.Exists(candidate) && !Directory.Exists(candidate)) return candidate;
+        }
+    }
+
     private static string Plural(int n, string word) => n == 1 ? word : word + "s";
 
     private List<ArchiveNode> SelectedNodes() =>
@@ -678,6 +692,64 @@ public sealed partial class MainWindow : Window
             Process.Start(psi);
         };
         return button;
+    }
+
+    private async void Repair_Click(object sender, RoutedEventArgs e)
+    {
+        if (_listing is null || _root is null || _busy) return;
+        var listing = _listing;
+        if (_root.Descendants().Any(n => n.IsEncrypted) && !await EnsurePasswordAsync()) return;
+
+        var directory = Path.GetDirectoryName(listing.ArchivePath) ?? Environment.CurrentDirectory;
+        var stem = Path.GetFileNameWithoutExtension(listing.ArchivePath);
+        var output = UniqueFilePath(Path.Combine(directory, stem + ".repaired.zip"));
+        var confirm = new ContentDialog
+        {
+            Title = "Recover readable files?",
+            Content = $"Arca will test {Path.GetFileName(listing.ArchivePath)}, copy only safe files whose data and checksums can be read, and create {Path.GetFileName(output)}. The original archive and all its parts will be left untouched. The recovered archive will be a new ZIP.",
+            PrimaryButtonText = "Recover",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = Root.XamlRoot,
+            RequestedTheme = Root.ActualTheme,
+        };
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+
+        HideMessage();
+        SetBusy("Checking archive and recovering readable files…");
+        var token = NewToken();
+        var progress = new Progress<ExtractProgress>(p =>
+            BusyText.Text = $"Recovering: {p.FilesExtracted:N0} files, {ArchiveService.FormatBytes(p.BytesWritten)}   {p.CurrentEntry}");
+        try
+        {
+            var result = await Task.Run(
+                () => ArchiveRepairService.RepairToZip(listing.ArchivePath, output, _password, progress, token),
+                token);
+            var summary = $"{result.FilesRecovered:N0} {Plural(result.FilesRecovered, "file")} recovered ({ArchiveService.FormatBytes(result.BytesRecovered)}) to {result.ArchivePath}. The original was not changed.";
+            if (result.Skipped.Count > 0)
+            {
+                var details = string.Join("\n", result.Skipped.Take(8).Select(s => $"• {s.Path}: {s.Reason}"));
+                var more = result.Skipped.Count > 8 ? $"\n…and {result.Skipped.Count - 8:N0} more." : "";
+                ShowMessage(InfoBarSeverity.Warning, $"Recovered {result.FilesRecovered:N0} files; {result.Skipped.Count:N0} entries omitted",
+                    summary + "\n" + details + more, OpenFolderButton(directory));
+            }
+            else
+            {
+                ShowMessage(InfoBarSeverity.Success, "Recovery complete", summary, OpenFolderButton(directory));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            ShowMessage(InfoBarSeverity.Informational, "Recovery cancelled", "The original archive was not changed. No replacement archive was published.");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ShowMessage(InfoBarSeverity.Error, "Recovery couldn't finish", ex.Message);
+        }
+        finally
+        {
+            SetBusy(null);
+        }
     }
 
     private async void Test_Click(object sender, RoutedEventArgs e)
@@ -1171,6 +1243,7 @@ public sealed partial class MainWindow : Window
         bool ready = _listing is not null && !_busy;
         foreach (var control in new Control[] { ExtractButton, TestButton, ViewButton, FindButton, InfoButton, ScanButton })
             SetEnabled(control, ready);
+        RepairMenuItem.IsEnabled = ready;
         SetEnabled(FindBox, _listing is not null);
 
         bool editable = ready && EditProblem() is null;

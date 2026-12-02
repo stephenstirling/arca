@@ -79,6 +79,7 @@
                 <MenuFlyoutItem Text="Test archive" Click="Test_Click">
                     <MenuFlyoutItem.KeyboardAccelerators><KeyboardAccelerator Modifiers="Control" Key="T" /></MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>
+                <MenuFlyoutItem x:Name="RepairMenuItem" Text="Recover readable files to a new ZIP…" Click="Repair_Click" />
                 <MenuFlyoutItem Text="Preview image / View file" Click="View_Click" />
                 <MenuFlyoutItem Text="Find…" Click="Find_Click">
                     <MenuFlyoutItem.KeyboardAccelerators><KeyboardAccelerator Modifiers="Control" Key="F" /></MenuFlyoutItem.KeyboardAccelerators>
