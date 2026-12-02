@@ -55,7 +55,9 @@ internal static class ArchiveVolumeWriter
                 throw new IOException("The archive is empty and cannot be split into volumes.");
 
             var destinations = staged.Select((_, i) => archivePath + "." + (i + 1).ToString("D3", System.Globalization.CultureInfo.InvariantCulture)).ToList();
-            var collision = destinations.FirstOrDefault(p => File.Exists(p) || Directory.Exists(p));
+            var collision = File.Exists(archivePath) || Directory.Exists(archivePath)
+                ? archivePath
+                : destinations.FirstOrDefault(p => File.Exists(p) || Directory.Exists(p));
             if (collision is not null)
                 throw new IOException($"Cannot create split archive because {Path.GetFileName(collision)} already exists.");
 
