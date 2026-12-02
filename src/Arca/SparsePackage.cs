@@ -9,6 +9,8 @@ internal static class SparsePackage
     private const string PackageName = "StephenStirling.Arca";
     private static string LogPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arca", "explorer-integration.log");
 
+    public static bool HasIdentityPackage => File.Exists(Path.Combine(AppContext.BaseDirectory, "Arca.Identity.msix"));
+
     public static bool Register()
     {
         var package = Path.Combine(AppContext.BaseDirectory, "Arca.Identity.msix");
@@ -32,7 +34,7 @@ internal static class SparsePackage
         return RunPowerShell(script, "unregister");
     }
 
-    private static bool IsSigningCertificateTrusted()
+    public static bool IsSigningCertificateTrusted()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Arca-signing.cer");
         if (!File.Exists(path)) return false;
