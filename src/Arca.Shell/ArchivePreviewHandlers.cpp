@@ -397,7 +397,9 @@ public:
         return remaining;
     }
     HRESULT STDMETHODCALLTYPE Initialize(IStream* stream, DWORD) override {
-        return SetStream(stream, L"");
+        HRESULT hr = SetStream(stream, L"");
+        if (SUCCEEDED(hr)) loadResult_ = E_PENDING;
+        return hr;
     }
     HRESULT STDMETHODCALLTYPE Initialize(LPCWSTR path, DWORD) override {
         if (!path) return E_POINTER;
@@ -405,6 +407,7 @@ public:
         if (!stream) return HRESULT_FROM_WIN32(ERROR_OPEN_FAILED);
         HRESULT hr = SetStream(stream, path);
         stream->Release();
+        if (SUCCEEDED(hr)) loadResult_ = E_PENDING;
         return hr;
     }
 
@@ -422,8 +425,8 @@ public:
     HRESULT STDMETHODCALLTYPE GetValue(REFPROPERTYKEY key, PROPVARIANT* value) override {
         if (!value) return E_POINTER;
         PropVariantInit(value);
-        HRESULT hr = LoadInfo();
-        if (FAILED(hr)) return hr;
+        if (loadResult_ == E_PENDING) loadResult_ = LoadInfo();
+        if (FAILED(loadResult_)) return loadResult_;
 
         std::wstring text;
         if (IsEqualPropertyKey(key, PKEY_Title) || IsEqualPropertyKey(key, PKEY_ItemTypeText)) {
@@ -455,6 +458,7 @@ public:
 
 private:
     std::atomic<ULONG> refs_{1};
+    HRESULT loadResult_{E_PENDING};
     static const PROPERTYKEY keys_[4];
 };
 
