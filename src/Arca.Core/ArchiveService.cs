@@ -17,6 +17,7 @@ public static class ArchiveService
     {
         limits ??= SafetyLimits.Default;
         var (set, format) = RequireReadable(archivePath);
+        if (format == ArchiveFormat.Iso) return IsoArchiveService.List(archivePath, limits);
         var archiveLength = set.TotalLength;
 
         var entries = new List<ArchiveEntryInfo>();
@@ -84,6 +85,8 @@ public static class ArchiveService
         options ??= new ExtractOptions();
         var limits = options.Limits;
         var (set, format) = RequireReadable(archivePath);
+        if (format == ArchiveFormat.Iso)
+            return IsoArchiveService.Extract(archivePath, destinationFolder, options, progress, cancellationToken);
 
         var archiveLength = set.TotalLength;
         var mark = options.PropagateMarkOfTheWeb ? MarkOfTheWeb.Read(archivePath) : null;
@@ -239,6 +242,8 @@ public static class ArchiveService
     {
         limits ??= SafetyLimits.Default;
         var (set, format) = RequireReadable(archivePath);
+        if (format == ArchiveFormat.Iso)
+            return IsoArchiveService.Test(archivePath, progress, cancellationToken, limits);
 
         var meter = new Meter(limits, set.TotalLength);
         var result = new TestResult();
@@ -469,6 +474,7 @@ public static class ArchiveService
 
     private static bool NeedsWrapperFolder(VolumeSet set, ArchiveFormat format, string? password)
     {
+        if (format == ArchiveFormat.Iso) return IsoArchiveService.NeedsWrapperFolder(set.OpenPath);
         var topLevel = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         WalkAskingForPassword(set, format, password, (entry, _) =>
         {

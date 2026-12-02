@@ -45,6 +45,14 @@ public class FormatDetectorTests
     }
 
     [Fact]
+    public void Recognises_udf_volume_descriptor()
+    {
+        var bytes = new byte[70_000];
+        "NSR02"u8.CopyTo(bytes.AsSpan(32769 + 2048));
+        Assert.Equal(ArchiveFormat.Iso, Detect(bytes));
+    }
+
+    [Fact]
     public void Trusts_content_over_extension()
     {
         // A ZIP renamed to .rar is still a ZIP.

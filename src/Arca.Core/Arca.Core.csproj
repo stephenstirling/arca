@@ -17,6 +17,9 @@
   <ItemGroup>
     <!-- Managed readers for ZIP/ZIPX, 7z, RAR/RAR5, ACE and TAR. ACE support requires a recent SharpCompress release. -->
     <PackageReference Include="SharpCompress" Version="0.50.12" />
+    <!-- Read-only optical filesystem readers. Both packages are MIT-licensed and managed-only. -->
+    <PackageReference Include="LTRData.DiscUtils.Iso9660" Version="1.0.91" />
+    <PackageReference Include="LTRData.DiscUtils.Udf" Version="1.0.91" />
   </ItemGroup>
 
   <ItemGroup>

@@ -88,6 +88,20 @@ ArchiveInfo Inspect(IStream* stream, const std::wstring& path) {
     if (headerBytes < 6 || !ReadAt(stream, 0, header, headerBytes)) return info;
 
     info.format = DetectFormat(header, headerBytes);
+    if (info.format.empty()) {
+        BYTE descriptor[5]{};
+        if (ReadAt(stream, 32769, descriptor, sizeof(descriptor)) && memcmp(descriptor, "CD001", 5) == 0) {
+            info.format = L"ISO";
+        } else {
+            for (ULONGLONG offset = 32769 + 2048; offset <= 32769 + 2048 * 31; offset += 2048) {
+                if (ReadAt(stream, offset, descriptor, sizeof(descriptor)) &&
+                    (memcmp(descriptor, "NSR02", 5) == 0 || memcmp(descriptor, "NSR03", 5) == 0)) {
+                    info.format = L"UDF";
+                    break;
+                }
+            }
+        }
+    }
     info.recognized = !info.format.empty();
     if (!info.recognized) return info;
 
