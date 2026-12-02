@@ -42,23 +42,23 @@ public class FileAssociationsTests
     [Fact]
     public void Modern_context_menu_uses_explorer_command_handler_for_every_archive_type()
     {
-        const string dll = @"C:\\Apps\\Arca\\ArcaShell.dll";
+        const string dll = @"C:\Apps\Arca\ArcaShell.dll";
         var plan = FileAssociations.ModernContextMenuPlan(Exe, dll);
         foreach (var ext in FileAssociations.Extensions)
         {
-            var key = @"Software\\Classes\\SystemFileAssociations\\" + ext + @"\\shell\\Arca";
+            var key = @"Software\Classes\SystemFileAssociations\" + ext + @"\shell\Arca";
             Assert.Contains(new RegistryEntry(key, "ExplorerCommandHandler", FileAssociations.RootCommandClsid), plan);
         }
-        Assert.Contains(new RegistryEntry(FileAssociations.ShellClsidRoot + FileAssociations.RootCommandClsid + @"\\InprocServer32", "", dll), plan);
+        Assert.Contains(new RegistryEntry(FileAssociations.ShellClsidRoot + FileAssociations.RootCommandClsid + @"\InprocServer32", "", dll), plan);
         Assert.Contains(new RegistryEntry(FileAssociations.ShellExecutableKey, "Executable", Exe), plan);
     }
 
     [Fact]
     public void Modern_context_menu_registers_multi_select_archive_creation()
     {
-        var plan = FileAssociations.ModernContextMenuPlan(Exe, @"C:\\Apps\\Arca\\ArcaShell.dll");
-        Assert.Contains(plan, entry => entry.Key == @"Software\\Classes\\*\\shell\\ArcaAdd" && entry.Name == "ExplorerCommandHandler" && entry.Value == FileAssociations.CreateClsid);
-        Assert.Contains(plan, entry => entry.Key == @"Software\\Classes\\Directory\\shell\\ArcaAdd" && entry.Name == "ExplorerCommandHandler" && entry.Value == FileAssociations.CreateClsid);
+        var plan = FileAssociations.ModernContextMenuPlan(Exe, @"C:\Apps\Arca\ArcaShell.dll");
+        Assert.Contains(plan, entry => entry.Key == @"Software\Classes\*\shell\ArcaAdd" && entry.Name == "ExplorerCommandHandler" && entry.Value == FileAssociations.CreateClsid);
+        Assert.Contains(plan, entry => entry.Key == @"Software\Classes\Directory\shell\ArcaAdd" && entry.Name == "ExplorerCommandHandler" && entry.Value == FileAssociations.CreateClsid);
     }
     [Fact]
     public void Extensions_are_lower_case_and_dotted()
