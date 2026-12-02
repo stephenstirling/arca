@@ -152,16 +152,9 @@ public:
         DWORD count = 0;
         HRESULT hr = items->GetCount(&count);
         if (FAILED(hr) || count == 0) return E_INVALIDARG;
-        std::wstring args;
-        switch (kind_) {
-        case CommandKind::ExtractHere: args = L"e"; break;
-        case CommandKind::ExtractTo: args = L"x"; break;
-        case CommandKind::Open: args = L""; break;
-        default: args = L"a"; break;
-        }
-
+        std::vector<std::wstring> paths;
+        paths.reserve(count);
         for (DWORD i = 0; i < count; ++i) {
-            if (kind_ == CommandKind::Open && i > 0) break;
             IShellItem* item = nullptr;
             hr = items->GetItemAt(i, &item);
             if (FAILED(hr) || !item) return FAILED(hr) ? hr : E_FAIL;
@@ -169,21 +162,41 @@ public:
             hr = item->GetDisplayName(SIGDN_FILESYSPATH, &path);
             item->Release();
             if (FAILED(hr) || !path) return FAILED(hr) ? hr : E_FAIL;
-            args += L" " + Quote(path);
+            paths.emplace_back(path);
             CoTaskMemFree(path);
         }
-        if (args.empty() || args == L"e" || args == L"x" || args == L"a") return E_INVALIDARG;
 
-        std::wstring command = Quote(exe) + L" " + args;
-        std::vector<wchar_t> mutableCommand(command.begin(), command.end());
-        mutableCommand.push_back(L'\0');
-        STARTUPINFOW startup{}; startup.cb = sizeof(startup);
-        PROCESS_INFORMATION process{};
-        if (!CreateProcessW(exe.c_str(), mutableCommand.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process))
-            return HRESULT_FROM_WIN32(GetLastError());
-        CloseHandle(process.hThread);
-        CloseHandle(process.hProcess);
-        return S_OK;
+        auto launch = [&exe](const std::wstring& arguments) -> HRESULT {
+            std::wstring command = Quote(exe) + L" " + arguments;
+            std::vector<wchar_t> mutableCommand(command.begin(), command.end());
+            mutableCommand.push_back(L'\\0');
+            STARTUPINFOW startup{}; startup.cb = sizeof(startup);
+            PROCESS_INFORMATION process{};
+            if (!CreateProcessW(exe.c_str(), mutableCommand.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process))
+                return HRESULT_FROM_WIN32(GetLastError());
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+            return S_OK;
+        };
+
+        // Arca has one archive browser per window. Opening a multi-selection starts one
+        // window per archive instead of silently dropping every item after the first.
+        if (kind_ == CommandKind::Open) {
+            for (const auto& path : paths) {
+                hr = launch(Quote(path));
+                if (FAILED(hr)) return hr;
+            }
+            return S_OK;
+        }
+
+        std::wstring args;
+        switch (kind_) {
+        case CommandKind::ExtractHere: args = L"e"; break;
+        case CommandKind::ExtractTo: args = L"x"; break;
+        default: args = L"a"; break;
+        }
+        for (const auto& path : paths) args += L" " + Quote(path);
+        return launch(args);
     }
     HRESULT STDMETHODCALLTYPE GetFlags(EXPCMDFLAGS* flags) override {
         if (!flags) return E_POINTER;
