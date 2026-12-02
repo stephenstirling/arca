@@ -17,7 +17,7 @@ public enum ShellVerb
 }
 
 /// <summary>
-/// What File Explorer's right-click menu asked for: <c>Arca.exe e|x|a "path"</c>.
+/// What File Explorer's right-click menu asked for: <c>Arca.exe e|x|a|zip|7z "path"</c>.
 /// Explorer starts one Arca per selected item, so the first one to start collects the paths of the others for a
 /// moment (they hand theirs over through a named pipe and exit) and then shows one window for all of them.
 /// </summary>
