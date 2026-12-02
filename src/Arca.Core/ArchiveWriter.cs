@@ -40,11 +40,14 @@ public sealed record CreateOptions
 
     /// <summary>The 7za.exe used for 7z and password-protected archives. Null means the copy shipped beside Arca.</summary>
     public string? SevenZipPath { get; init; }
+
+    /// <summary>Optional maximum volume size in bytes. Supported for 7z archives; zero means one file.</summary>
+    public long VolumeSizeBytes { get; init; }
 }
 
 public sealed class CreateResult
 {
-    public string ArchivePath { get; init; } = "";
+    public string ArchivePath { get; set; } = "";
     public int FilesAdded { get; set; }
     public long BytesAdded { get; set; }
     public List<SkippedEntry> Skipped { get; } = new();
@@ -116,6 +119,12 @@ public static class ArchiveWriter
         options ??= new CreateOptions();
         if (sources.Count == 0) throw new ArgumentException("Choose at least one file or folder.", nameof(sources));
         bool encrypted = !string.IsNullOrEmpty(options.Password);
+        if (options.VolumeSizeBytes < 0)
+            throw new ArgumentOutOfRangeException(nameof(options), "Volume size cannot be negative.");
+        if (options.VolumeSizeBytes > 0 && options.Format != CreateFormat.SevenZip)
+            throw new ArgumentException("Split volumes are currently supported for 7Z archives only.", nameof(options));
+        if (options.VolumeSizeBytes > 0 && options.VolumeSizeBytes < 1024 * 1024)
+            throw new ArgumentException("Choose a volume size of at least 1 MB.", nameof(options));
         if (encrypted && !SupportsPassword(options.Format))
             throw new ArgumentException($"{DisplayName(options.Format)} archives can't have a password. Choose ZIP or 7Z.", nameof(options));
 
@@ -138,7 +147,16 @@ public static class ArchiveWriter
             if (options.Format == CreateFormat.SevenZip || encrypted)
             {
                 SevenZipCli.Create(options.SevenZipPath ?? SevenZipCli.DefaultPath, temp, options, plan, result, progress, cancellationToken);
-                File.Move(temp, target, overwrite: options.Overwrite);
+                if (options.VolumeSizeBytes > 0)
+                {
+                    result.ArchivePath = ArchiveVolumeWriter.Split(temp, target, options.VolumeSizeBytes, cancellationToken);
+                    TryDelete(temp);
+                }
+                else
+                {
+                    File.Move(temp, target, overwrite: options.Overwrite);
+                    result.ArchivePath = target;
+                }
                 return result;
             }
 
