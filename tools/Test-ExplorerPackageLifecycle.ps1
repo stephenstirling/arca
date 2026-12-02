@@ -16,7 +16,7 @@ foreach ($required in @('Arca.exe', 'ArcaShell.dll', 'Assets/Arca.png')) {
 $upgrade = Join-Path $env:RUNNER_TEMP 'arca-versioned-upgrade-smoke'
 $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($CertificatePath)
 $thumbprint = $certificate.Thumbprint
-$trusted = Get-ChildItem Cert:\CurrentUser\TrustedPeople | Where-Object Thumbprint -eq $thumbprint
+$trusted = Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Thumbprint -eq $thumbprint
 $existing = Get-AppxPackage -Name $packageName
 if ($existing) {
     $certificate.Dispose()
@@ -26,7 +26,7 @@ if ($existing) {
 $importedByTest = $false
 try {
     if (-not $trusted) {
-        Import-Certificate -FilePath $CertificatePath -CertStoreLocation Cert:\CurrentUser\TrustedPeople | Out-Null
+        Import-Certificate -FilePath $CertificatePath -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
         $importedByTest = $true
     }
 
@@ -58,7 +58,7 @@ try {
 finally {
     Get-AppxPackage -Name $packageName | Remove-AppxPackage -ErrorAction SilentlyContinue
     if ($importedByTest) {
-        Get-ChildItem Cert:\CurrentUser\TrustedPeople |
+        Get-ChildItem Cert:\LocalMachine\TrustedPeople |
             Where-Object Thumbprint -eq $thumbprint |
             Remove-Item -ErrorAction SilentlyContinue
     }
