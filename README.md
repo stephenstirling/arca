@@ -15,8 +15,9 @@ that [Integra](https://github.com/stephenstirling/integra) installs and updates.
 | | Status in this scaffold |
 |---|---|
 | ZIP and ZIPX, 7z, RAR/RAR5, ACE, TAR (+ gz, bz2, xz) | Read and extract; ZIPX uses the ZIP reader; ACE is legacy reader-only |
+| ISO 9660 (including Joliet/Rock Ridge) and UDF disc images | Read, browse, test and extract; read-only; no per-file CRC is available from the filesystem |
 | Multi-part archives: `.part1.rar` / `.rar` + `.r00`, `.7z.001` (any split), `.z01` + `.zip` | Read and extract, opened from any part |
-| Zstandard, Brotli, LZ4, ZPAQ, ISO, WIM, CAB, VHD, DMG, SquashFS, CPIO, RPM, DEB, MSI, CBZ/CBR/CB7 | Planned (ISO, CAB and Zstandard are already recognised and reported as "not supported yet") |
+| Zstandard, Brotli, LZ4, ZPAQ, WIM, CAB, VHD, DMG, SquashFS, CPIO, RPM, DEB, MSI, CBZ/CBR/CB7 | Planned (CAB and Zstandard are already recognised and reported as "not supported yet") |
 | Creating ZIP, ZIPX (LZMA), 7z, TAR, TAR.GZ, TAR.BZ2 | Yes (Add button, or drop files on the window) |
 | Passwords on new ZIP and 7z archives (AES-256; a 7z also hides its file names) | Yes |
 | Creating Zstandard, creating split archives | Planned |
