@@ -12,7 +12,7 @@ namespace Arca.Core;
 internal static class CabArchiveService
 {
     private sealed record CabEntry(
-        string Path, bool IsDirectory, long Size, long PackedSize, DateTime? Modified,
+        string Path, string RawPath, bool IsDirectory, long Size, long PackedSize, DateTime? Modified,
         uint Crc, string? UnsafeReason, int? Block);
 
     private sealed record ReadResult(long Bytes, uint Crc, string? AbortReason);
@@ -122,7 +122,7 @@ internal static class CabArchiveService
                 ReadResult read;
                 using (var output = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    read = ExtractEntry(archivePath, entry.Path, output, bytes =>
+                    read = ExtractEntry(archivePath, entry.RawPath, output, bytes =>
                     {
                         var next = total + bytes;
                         if (next > options.Limits.MaxTotalBytes)
@@ -202,7 +202,7 @@ internal static class CabArchiveService
 
             try
             {
-                var read = ExtractEntry(archivePath, entry.Path, Stream.Null, bytes =>
+                var read = ExtractEntry(archivePath, entry.RawPath, Stream.Null, bytes =>
                 {
                     var next = total + bytes;
                     if (next > limits.MaxTotalBytes)
@@ -270,7 +270,7 @@ internal static class CabArchiveService
             DateTime? modified = DateTime.TryParse(values.GetValueOrDefault("Modified"), CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeLocal, out var date) ? date : null;
             var normalized = path.Replace('\\', '/');
-            entries.Add(new CabEntry(normalized, directory, size, packed, modified, crc,
+            entries.Add(new CabEntry(normalized, path, directory, size, packed, modified, crc,
                 EntryPathGuard.CheckName(normalized, out _ ), block));
             values.Clear();
         }
