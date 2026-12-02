@@ -38,7 +38,8 @@ internal static class SparsePackage
         var script = "$ErrorActionPreference = 'Stop'; " +
             "$package = Get-AppxPackage -Name '" + PackageName + "'; " +
             "$marker = '" + Escape(marker) + "'; " +
-            "if ($package -and ((Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq '" + Escape(external) + "'))) { exit 0 }; " +
+            "if ($package -and (($package.InstallLocation -eq '" + Escape(external) + "' -or ((Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq '" + Escape(external) + "'))))) { " +
+            "New-Item -ItemType Directory -Force (Split-Path $marker) | Out-Null; Set-Content -Path $marker -Value '" + Escape(external) + "'; exit 0 }; " +
             "Add-AppxPackage -Path '" + Escape(package) + "' -ExternalLocation '" + Escape(external) + "' -ForceUpdateFromAnyVersion -ErrorAction Stop; " +
             "New-Item -ItemType Directory -Force (Split-Path $marker) | Out-Null; Set-Content -Path $marker -Value '" + Escape(external) + "'";
         return RunPowerShell(script, "register");
