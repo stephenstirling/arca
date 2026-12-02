@@ -47,7 +47,7 @@ public sealed record CreateOptions
 
 public sealed class CreateResult
 {
-    public string ArchivePath { get; init; } = "";
+    public string ArchivePath { get; set; } = "";
     public int FilesAdded { get; set; }
     public long BytesAdded { get; set; }
     public List<SkippedEntry> Skipped { get; } = new();
