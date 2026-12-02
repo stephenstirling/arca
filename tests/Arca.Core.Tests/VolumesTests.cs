@@ -44,17 +44,12 @@ public sealed class VolumesTests : IDisposable
         Assert.Equal("big.7z", set.BaseName);
     }
 
-    [Fact]
-    public void A_name_ending_in_digits_is_not_a_split_archive()
+    [Theory]
+    [InlineData("report.0001")]
+    [InlineData("report.2024")]
+    public void A_name_ending_in_digits_is_not_a_split_archive(string name)
     {
-        var path = Touch("report.2024");
-        Assert.Equal(VolumeKind.Single, Volumes.Find(path).Kind);
-    }
-
-    [Fact]
-    public void A_numeric_filename_does_not_count_itself_as_a_later_split_volume()
-    {
-        var path = Touch("report.2024");
+        var path = Touch(name);
 
         var set = Volumes.Find(path);
 
