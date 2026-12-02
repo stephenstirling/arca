@@ -127,8 +127,10 @@ ArchiveInfo Inspect(IStream* stream, const std::wstring& path) {
                             if (parsed == entries) {
                                 info.files = std::to_wstring(files);
                                 info.folders = std::to_wstring(folders);
+                                info.encryption = encrypted ? L"Yes (one or more entries)" : L"No encrypted entries detected";
+                            } else {
+                                info.encryption = L"Not determined (central directory is incomplete)";
                             }
-                            info.encryption = encrypted ? L"Yes (one or more entries)" : L"No encrypted entries detected";
                         }
                     }
                 }
