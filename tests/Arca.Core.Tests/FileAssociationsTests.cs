@@ -30,6 +30,7 @@ public class FileAssociationsTests
     public void Offers_ACE_and_ZIPX_in_Open_With()
     {
         Assert.Contains(".ace", FileAssociations.Extensions);
+        Assert.Contains(".cab", FileAssociations.Extensions);
         Assert.Contains(".zipx", FileAssociations.Extensions);
     }
 
