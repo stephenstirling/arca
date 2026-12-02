@@ -23,11 +23,15 @@ jobs:
       - name: Publish (self-contained, win-x64)
         run: dotnet publish src/Arca -c Release -r win-x64 --self-contained true -o "${{ runner.temp }}/arca-build"
 
+      # Windows 11 loads the modern context-menu handler as a native IExplorerCommand COM server.
+      - name: Build native Explorer extension
+        run: msbuild src/Arca.Shell/ArcaShell.vcxproj /m /p:Configuration=Release /p:Platform=x64 "/p:OutDir=${{ runner.temp }}/arca-build/"
+
       # 7z and password-protected archives need 7-Zip beside Arca.exe, and its licence needs its License.txt there too.
       - name: Check 7-Zip is included
         shell: pwsh
         run: |
-          foreach ($f in '7-Zip/7za.exe', '7-Zip/License.txt') {
+          foreach ($f in '7-Zip/7za.exe', '7-Zip/License.txt', 'ArcaShell.dll') {
             if (-not (Test-Path (Join-Path $env:RUNNER_TEMP "arca-build/$f"))) { throw "$f is missing from the build." }
           }
 
