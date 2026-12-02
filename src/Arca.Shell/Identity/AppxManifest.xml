@@ -72,6 +72,7 @@
               <uap:FileType>.tbz2</uap:FileType>
               <uap:FileType>.xz</uap:FileType>
               <uap:FileType>.txz</uap:FileType>
+              <uap:FileType>.001</uap:FileType>
             </uap:SupportedFileTypes>
             <desktop2:ThumbnailHandler Clsid="71F39F36-2A4B-4B8C-916E-7C3B4A881106" />
             <desktop2:DesktopPreviewHandler Clsid="71F39F37-2A4B-4B8C-916E-7C3B4A881107" />
