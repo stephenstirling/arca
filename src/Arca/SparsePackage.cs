@@ -92,9 +92,11 @@ internal static class SparsePackage
             start.ArgumentList.Add(script);
             using var process = Process.Start(start);
             if (process is null) throw new InvalidOperationException("PowerShell did not start.");
-            var output = process.StandardOutput.ReadToEnd();
-            var error = process.StandardError.ReadToEnd();
+            var outputTask = process.StandardOutput.ReadToEndAsync();
+            var errorTask = process.StandardError.ReadToEndAsync();
             process.WaitForExit();
+            var output = outputTask.GetAwaiter().GetResult();
+            var error = errorTask.GetAwaiter().GetResult();
             if (process.ExitCode == 0) return true;
             Log($"Could not {operation} the Windows 11 context menu (exit {process.ExitCode}): {error} {output}");
             return false;
