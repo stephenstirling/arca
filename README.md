@@ -44,8 +44,12 @@ Stirling) and its thumbprint is:
 
 `1F9679C588ECBC69AAD04C296DF662759C6ADC48`
 
-Windows will say the certificate isn't trusted. That's expected. The public certificate (**Arca-signing.cer**) is on each
-release, only so you can compare it.
+Windows will say the certificate is not trusted until you choose to trust it. The public certificate (**Arca-signing.cer**)
+is included in each release. To enable the modern Windows 11 File Explorer menu, first verify its thumbprint above, then
+install it for **Current User** and place it in **Trusted People** (right-click the certificate, choose **Install Certificate**,
+select **Current User**, then **Place all certificates in the following store** > **Trusted People**). Restart Arca afterward.
+This is optional: Arca continues to work without this trust decision, but Windows will not register its modern context-menu
+extension until the certificate is trusted.
 
 ## For Integra
 
@@ -57,8 +61,9 @@ and above; a release whose signature doesn't match is refused.
 
 ## Build
 
-Needs the .NET 8 SDK. `dotnet test tests/Arca.Core.Tests` runs the core tests on any OS;
-`dotnet build src/Arca -c Debug` builds the app (Windows only).
+Needs the .NET 8 SDK and Visual Studio C++ build tools (x64). `dotnet test tests/Arca.Core.Tests` runs the core tests on any OS;
+`dotnet build src/Arca -c Debug` builds the app (Windows only). The signed release also builds a sparse MSIX identity package
+for the Windows 11 context menu using the Windows SDK `makeappx.exe` and `signtool.exe`.
 
 ## Licence
 

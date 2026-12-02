@@ -1172,6 +1172,9 @@ public sealed partial class MainWindow : Window
         _settings.ExplorerMenu = ExplorerMenuItem.IsChecked;
         SettingsStore.Save(_settings);
         var on = _settings.ExplorerMenu;
+        if (on && SparsePackage.HasIdentityPackage && !SparsePackage.IsSigningCertificateTrusted())
+            ShowMessage(InfoBarSeverity.Warning, "Trust Arca's certificate first",
+                "Until then Arca stays under \"Show more options\". To get it in the modern menu, verify the thumbprint in the README, install Arca-signing.cer for Current User in the Trusted People certificate store, then restart Arca.");
         _ = Task.Run(() => Associations.ApplyExplorerMenu(on));
     }
 

@@ -18,6 +18,7 @@ public static class FileAssociations
     public const string ApplicationKey = @"Software\Classes\Applications\" + ExeName;
     public const string CapabilitiesKey = @"Software\Arca\Capabilities";
     public const string RegisteredApplicationsKey = @"Software\RegisteredApplications";
+    public const string ShellExecutableKey = @"Software\Arca\Shell";
 
     /// <summary>Only formats <see cref="ArchiveFormats.CanRead"/> accepts: offering Arca for a file it then refuses would be worse than not offering it.</summary>
     public static readonly IReadOnlyList<string> Extensions =
@@ -61,7 +62,7 @@ public static class FileAssociations
     /// <summary>
     /// The right-click menu entries in File Explorer, which run Arca with a verb and one path (Explorer starts one
     /// Arca per selected item; Arca gathers them into one window). An "Arca" submenu on archives, "Add to archive"
-    /// on every file and folder. On Windows 11 these sit under "Show more options".
+    /// on every file and folder. On Windows 11 these sit under "Show more options"; they are the fallback while the modern menu (a sparse package) can't be registered.
     /// </summary>
     public static IReadOnlyList<RegistryEntry> ContextMenuPlan(string exePath)
     {
@@ -93,9 +94,12 @@ public static class FileAssociations
         }
     }
 
-    /// <summary>Every key <see cref="ContextMenuPlan"/> creates at its top, for removing the menu again.</summary>
-    public static IReadOnlyList<string> ContextMenuKeys =>
+    /// <summary>Registry keys of the registry-based context menu, removed once the modern menu is registered.</summary>
+    public static IReadOnlyList<string> LegacyContextMenuKeys =>
         [.. Extensions.Select(ArchiveMenuKey), .. AddToArchiveKeys];
+
+    public static IReadOnlyList<string> ContextMenuKeys =>
+        [.. LegacyContextMenuKeys, ShellExecutableKey];
 
     /// <summary>SystemFileAssociations, so the submenu shows whichever program the person made the default for that type.</summary>
     private static string ArchiveMenuKey(string extension) => $@"Software\Classes\SystemFileAssociations\{extension}\shell\Arca";

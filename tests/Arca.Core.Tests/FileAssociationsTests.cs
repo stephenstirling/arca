@@ -40,6 +40,12 @@ public class FileAssociationsTests
     }
 
     [Fact]
+    public void Explorer_executable_registration_is_per_user_and_removed_with_context_menu_keys()
+    {
+        Assert.Contains(FileAssociations.ShellExecutableKey, FileAssociations.ContextMenuKeys);
+        Assert.All(FileAssociations.ContextMenuKeys, key => Assert.StartsWith(@"Software\", key));
+    }
+    [Fact]
     public void Extensions_are_lower_case_and_dotted()
     {
         Assert.All(FileAssociations.Extensions, ext =>

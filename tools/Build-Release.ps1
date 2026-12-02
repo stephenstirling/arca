@@ -31,8 +31,17 @@ dotnet publish (Join-Path $repo 'src/Arca') -c Release -r win-x64 --self-contain
     -p:Version=$Version -p:IncludeSourceRevisionInInformationalVersion=false -o $stage
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
 
+# Build the native IExplorerCommand COM server used by Windows 11 File Explorer.
+$vswhere = Join-Path "${env:ProgramFiles(x86)}" "Microsoft Visual Studio/Installer/vswhere.exe"
+$vs = & $vswhere -latest -products "*" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if (-not $vs) { throw "Visual Studio C++ build tools were not found." }
+$msbuild = Join-Path $vs "MSBuild/Current/Bin/MSBuild.exe"
+& $msbuild (Join-Path $repo "src/Arca.Shell/ArcaShell.vcxproj") /m /p:Configuration=Release /p:Platform=x64 "/p:OutDir=$stage\"
+if ($LASTEXITCODE -ne 0) { throw "Building ArcaShell.dll failed ($LASTEXITCODE)" }
+if (-not (Test-Path (Join-Path $stage "ArcaShell.dll"))) { throw "ArcaShell.dll was not built into the release." }
+
 # Debug symbols are not needed to run Arca.
-Get-ChildItem $stage -Filter *.pdb -File | Remove-Item
+Get-ChildItem $stage -File -Recurse | Where-Object Extension -in '.pdb', '.lib', '.exp', '.ilk' | Remove-Item
 
 $ours = @(Get-ChildItem $stage -File | Where-Object { $_.Name -like 'Arca*.exe' -or $_.Name -like 'Arca*.dll' })
 if (-not ($ours | Where-Object Name -eq 'Arca.exe')) { throw 'Arca.exe was not published.' }
@@ -83,8 +92,15 @@ if ($PfxPath) {
 
     $cerPath = Join-Path $OutDir 'Arca-signing.cer'
     [IO.File]::WriteAllBytes($cerPath, $cert.Export('Cert'))
+    Copy-Item $cerPath (Join-Path $stage 'Arca-signing.cer') -Force
 } else {
     Write-Host '== No certificate given: leaving the build unsigned'
+}
+
+if ($PfxPath) {
+    & (Join-Path $PSScriptRoot 'Build-IdentityPackage.ps1') -Version $Version -ShellDllPath (Join-Path $stage 'ArcaShell.dll') -OutPath (Join-Path $stage 'Arca.Identity.msix') -PfxPath $PfxPath -TimestampUrl $TimestampUrl
+} else {
+    Write-Host '== No signing certificate: skipping the sparse identity package (modern Explorer integration requires a trusted signature)'
 }
 
 Write-Host '== Zipping'

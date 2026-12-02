@@ -23,11 +23,47 @@ jobs:
       - name: Publish (self-contained, win-x64)
         run: dotnet publish src/Arca -c Release -r win-x64 --self-contained true -o "${{ runner.temp }}/arca-build"
 
-      # 7z and password-protected archives need 7-Zip beside Arca.exe, and its licence needs its License.txt there too.
+      # Windows 11 loads the modern context-menu handler as a native IExplorerCommand COM server.
+      - name: Build native Explorer extension
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path "${env:ProgramFiles(x86)}" "Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -products "*" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw "Visual Studio C++ build tools were not found." }
+          $msbuild = Join-Path $vs "MSBuild/Current/Bin/MSBuild.exe"
+          & $msbuild src/Arca.Shell/ArcaShell.vcxproj /m /p:Configuration=Release /p:Platform=x64 "/p:OutDir=$env:RUNNER_TEMP/arca-build/"
+          if ($LASTEXITCODE -ne 0) { throw "Native Explorer extension build failed ($LASTEXITCODE)." }
+
+      # CI uses an ephemeral certificate to validate the sparse MSIX package; it is never distributed.
+      - name: Build and sign sparse identity package
+        shell: pwsh
+        run: |
+          $password = ConvertTo-SecureString "Arca-CI-Only-Temporary" -AsPlainText -Force
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=Arca, O=Stephen Stirling" -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My
+          try {
+            $pfx = Join-Path $env:RUNNER_TEMP "arca-ci.pfx"
+            Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $password | Out-Null
+            Export-Certificate -Cert $cert -FilePath (Join-Path $env:RUNNER_TEMP "arca-ci.cer") | Out-Null
+            # signtool verify needs the chain to end in a trusted root; the CI certificate is its own root.
+            $trusted = Import-Certificate -FilePath (Join-Path $env:RUNNER_TEMP "arca-ci.cer") -CertStoreLocation Cert:\LocalMachine\Root
+            $env:ARCA_PFX_PASSWORD = "Arca-CI-Only-Temporary"
+            ./tools/Build-IdentityPackage.ps1 -Version "0.0.0-ci.1" -ShellDllPath (Join-Path $env:RUNNER_TEMP "arca-build/ArcaShell.dll") -OutPath (Join-Path $env:RUNNER_TEMP "arca-build/Arca.Identity.msix") -PfxPath $pfx
+          } finally {
+            Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey -ErrorAction SilentlyContinue
+            if ($trusted) { Remove-Item "Cert:\LocalMachine\Root\$($trusted.Thumbprint)" -ErrorAction SilentlyContinue }
+            Remove-Item (Join-Path $env:RUNNER_TEMP "arca-ci.pfx") -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Test sparse package registration, versioned update, and unregistration
+        shell: pwsh
+        run: |
+          ./tools/Test-ExplorerPackageLifecycle.ps1 -PackagePath (Join-Path $env:RUNNER_TEMP "arca-build/Arca.Identity.msix") -ExternalLocation (Join-Path $env:RUNNER_TEMP "arca-build") -CertificatePath (Join-Path $env:RUNNER_TEMP "arca-ci.cer")
+
+      # Ship 7-Zip, its licence, and the signed identity package beside Arca.exe.
       - name: Check 7-Zip is included
         shell: pwsh
         run: |
-          foreach ($f in '7-Zip/7za.exe', '7-Zip/License.txt') {
+          foreach ($f in '7-Zip/7za.exe', '7-Zip/License.txt', 'ArcaShell.dll', 'Arca.Identity.msix') {
             if (-not (Test-Path (Join-Path $env:RUNNER_TEMP "arca-build/$f"))) { throw "$f is missing from the build." }
           }
 
