@@ -25,7 +25,14 @@ jobs:
 
       # Windows 11 loads the modern context-menu handler as a native IExplorerCommand COM server.
       - name: Build native Explorer extension
-        run: msbuild src/Arca.Shell/ArcaShell.vcxproj /m /p:Configuration=Release /p:Platform=x64 "/p:OutDir=${{ runner.temp }}/arca-build/"
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path "${env:ProgramFiles(x86)}" "Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -products "*" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw "Visual Studio C++ build tools were not found." }
+          $msbuild = Join-Path $vs "MSBuild/Current/Bin/MSBuild.exe"
+          & $msbuild src/Arca.Shell/ArcaShell.vcxproj /m /p:Configuration=Release /p:Platform=x64 "/p:OutDir=$env:RUNNER_TEMP/arca-build/"
+          if ($LASTEXITCODE -ne 0) { throw "Native Explorer extension build failed ($LASTEXITCODE)." }
 
       # CI uses an ephemeral certificate to validate the sparse MSIX package; it is never distributed.
       - name: Build and sign sparse identity package
