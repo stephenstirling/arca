@@ -57,6 +57,7 @@ bool ReadAt(IStream* stream, ULONGLONG offset, void* buffer, ULONG bytes) {
 }
 
 std::wstring DetectFormat(const BYTE* data, size_t size) {
+    if (size >= 4 && memcmp(data, "MSCF", 4) == 0) return L"CAB";
     if (size >= 6 && memcmp(data, "7z\xBC\xAF\x27\x1C", 6) == 0) return L"7-Zip";
     if (size >= 7 && memcmp(data, "Rar!\x1A\x07", 6) == 0) return L"RAR";
     if (size >= 14 && memcmp(data + 7, "**ACE**", 7) == 0) return L"ACE";   // after crc16, header size, type and flags
