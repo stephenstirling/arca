@@ -337,7 +337,7 @@ internal static class CabArchiveService
             cancellationToken.ThrowIfCancellationRequested();
             int n = process.StandardOutput.BaseStream.Read(buffer, 0, buffer.Length);
             if (n == 0) break;
-            abort = limit(n);
+            abort = limit(bytes + n);
             if (abort is not null)
             {
                 try { process.Kill(entireProcessTree: true); }
