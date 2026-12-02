@@ -271,6 +271,4 @@ internal static class IsoArchiveService
 
     private static string ToDiscPath(string path) => path.Replace('/', '\');
 
-    private static string[] GetFileSystemInfos(this DiscDirectoryInfo directory) =>
-        [.. directory.GetDirectories().Select(d => d.Name), .. directory.GetFiles().Select(f => f.Name)];
 }
