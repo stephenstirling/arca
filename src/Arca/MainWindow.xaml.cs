@@ -367,7 +367,7 @@ public sealed partial class MainWindow : Window
         if (folder is not null) await CreateArchiveAsync(new List<string> { folder });
     }
 
-    private static readonly CreateFormat[] CreateFormats = { CreateFormat.Zip, CreateFormat.SevenZip, CreateFormat.TarGz, CreateFormat.TarBz2, CreateFormat.Tar };
+    private static readonly CreateFormat[] CreateFormats = { CreateFormat.Zip, CreateFormat.SevenZip, CreateFormat.Rar, CreateFormat.TarGz, CreateFormat.TarBz2, CreateFormat.Tar };
     private static readonly PackLevel[] PackLevels = { PackLevel.Normal, PackLevel.Maximum, PackLevel.Fast, PackLevel.Store };
 
     /// <summary>Asks for a name, format and place, makes the archive, then opens it.</summary>
@@ -398,7 +398,7 @@ public sealed partial class MainWindow : Window
             MinWidth = 170,
         };
         var volumeSizeBox = new TextBox { Header = "Split into volumes (MB)", PlaceholderText = "Leave blank for one file", Width = 190, IsEnabled = false };
-        var volumeHint = new TextBlock { Text = "Available for 7Z. Parts are saved as .001, .002, and so on.", TextWrapping = TextWrapping.Wrap, Opacity = 0.75 };
+        var volumeHint = new TextBlock { Text = "7Z parts use .001, .002…; RAR parts use .part1.rar, .part2.rar….", TextWrapping = TextWrapping.Wrap, Opacity = 0.75 };
         var passwordBox = new PasswordBox { Header = "Password (optional)", MinWidth = 200 };
         var repeatBox = new PasswordBox { Header = "Type it again", MinWidth = 200 };
         var passwordHint = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.75 };
@@ -411,9 +411,10 @@ public sealed partial class MainWindow : Window
             var format = CreateFormats[Math.Max(0, formatBox.SelectedIndex)];
             nameBox.Text = StripArchiveExtension(nameBox.Text.Trim()) + ArchiveWriter.Extension(format);
             levelBox.IsEnabled = format != CreateFormat.Tar;   // plain TAR isn't compressed
-            volumeSizeBox.IsEnabled = format == CreateFormat.SevenZip;
+            volumeSizeBox.IsEnabled = format is CreateFormat.SevenZip or CreateFormat.Rar;
             if (!volumeSizeBox.IsEnabled) volumeSizeBox.Text = "";
             volumeHint.Opacity = volumeSizeBox.IsEnabled ? 0.75 : 0.4;
+            volumeHint.Text = format == CreateFormat.Rar ? "RAR5 volumes use .part1.rar, .part2.rar, and so on." : "7Z volumes use .001, .002, and so on.";
             UpdatePasswordHint();
         };
         passwordBox.PasswordChanged += (_, _) => UpdatePasswordHint();
