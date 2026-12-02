@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
 using Windows.Storage;
@@ -704,6 +705,65 @@ public sealed partial class MainWindow : Window
         ShowMessage(InfoBarSeverity.Informational, "Select a file to view", "Pick a file in the list, then press View (or double-click it).");
     }
 
+    private static readonly HashSet<string> PreviewableImages = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".ico",
+    };
+
+    private static bool IsPreviewableImage(string name) => PreviewableImages.Contains(Path.GetExtension(name));
+
+    /// <summary>Extracts a bounded set of images from the current archive folder into Arca's private preview cache.</summary>
+    private async Task PreviewImagesAsync(ArchiveNode selected)
+    {
+        if (_listing is null || _busy) return;
+        var siblings = selected.Parent?.Children ?? new List<ArchiveNode> { selected };
+        var images = siblings.Where(n => !n.IsFolder && n.UnsafeReason is null && IsPreviewableImage(n.Name))
+            .Take(100).ToList();
+        if (!images.Contains(selected))
+        {
+            if (images.Count == 100) images.RemoveAt(images.Count - 1);
+            images.Insert(0, selected);
+        }
+        images = images.Where(n => n.UnsafeReason is null).Distinct().ToList();
+        if (images.Count == 0) return;
+
+        var listing = _listing;
+        var temp = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..12]);
+        var options = new ExtractOptions
+        {
+            Only = images.Select(n => n.FullPath).ToArray(),
+            SmartFolder = false,
+            Password = _password,
+            PropagateMarkOfTheWeb = false,
+            Overwrite = OverwriteMode.Overwrite,
+            Limits = new SafetyLimits { MaxTotalBytes = 256L * 1024 * 1024, MaxEntries = 110, MaxRatio = 200 },
+        };
+
+        HideMessage();
+        SetBusy("Preparing image previews…");
+        var token = NewToken();
+        try
+        {
+            var result = await Task.Run(() => ArchiveService.Extract(listing.ArchivePath, temp, options, null, token), token);
+            var files = images.Select(n => Path.Combine(result.Destination, n.FullPath.Replace('/', Path.DirectorySeparatorChar)))
+                .Where(File.Exists).ToList();
+            if (files.Count == 0)
+            {
+                ShowMessage(InfoBarSeverity.Warning, "No images could be previewed", result.AbortReason ?? result.Skipped.FirstOrDefault()?.Reason ?? "The selected images could not be read.");
+                return;
+            }
+            new ImageGalleryWindow(files).Activate();
+            if (result.AbortReason is not null || files.Count < images.Count)
+                ShowMessage(InfoBarSeverity.Warning, "Preview is limited", $"{files.Count:N0} of {images.Count:N0} images were prepared. Arca limits a preview session to 256 MB and 100 images.");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ShowMessage(InfoBarSeverity.Error, "Couldn't prepare image previews", ex.Message);
+        }
+        finally { SetBusy(null); }
+    }
+
     /// <summary>Extracts one file to a private temporary folder and opens it in its usual app. Programs and scripts are refused.</summary>
     private async Task ViewAsync(ArchiveNode node)
     {
@@ -720,6 +780,11 @@ public sealed partial class MainWindow : Window
             return;
         }
         if (node.IsEncrypted && !await EnsurePasswordAsync()) return;
+        if (IsPreviewableImage(node.Name))
+        {
+            await PreviewImagesAsync(node);
+            return;
+        }
 
         var listing = _listing;
         var temp = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..12]);
