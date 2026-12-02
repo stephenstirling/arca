@@ -10,6 +10,10 @@ public enum ShellVerb
     ExtractToFolder,
     /// <summary>"a": pack the files and folders into a new archive.</summary>
     Add,
+    /// <summary>"zip": create a ZIP archive using the default settings.</summary>
+    AddZip,
+    /// <summary>"7z": create a 7-Zip archive using the default settings.</summary>
+    AddSevenZip,
 }
 
 /// <summary>
@@ -33,6 +37,8 @@ public sealed record ShellRequest(ShellVerb Verb, IReadOnlyList<string> Paths)
             "e" => ShellVerb.ExtractHere,
             "x" => ShellVerb.ExtractToFolder,
             "a" => ShellVerb.Add,
+            "zip" => ShellVerb.AddZip,
+            "7z" => ShellVerb.AddSevenZip,
             _ => null,
         };
         if (verb is null) return null;
