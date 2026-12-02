@@ -25,7 +25,7 @@ public partial class App : Application
     {
         try
         {
-            if (ShellRequest is { Verb: not ShellVerb.Add } extract)
+            if (ShellRequest is { Verb: ShellVerb.ExtractHere or ShellVerb.ExtractToFolder } extract)
             {
                 // Extracting from Explorer needs only a progress window, not the archive browser.
                 new BatchExtractWindow(extract.Paths, here: extract.Verb == ShellVerb.ExtractHere).Activate();
@@ -45,9 +45,10 @@ public partial class App : Application
 
         _ = Task.Run(Associations.Register);
 
-        if (ShellRequest is { Verb: ShellVerb.Add } add)
+        if (ShellRequest is { Verb: ShellVerb.Add or ShellVerb.AddZip or ShellVerb.AddSevenZip } add)
         {
-            _ = _window.CreateArchiveAsync(add.Paths);
+            int preferredFormat = add.Verb == ShellVerb.AddSevenZip ? 2 : 0;
+            _ = _window.CreateArchiveAsync(add.Paths, preferredFormat);
             return;
         }
 
