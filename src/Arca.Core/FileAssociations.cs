@@ -24,7 +24,7 @@ public static class FileAssociations
     public static readonly IReadOnlyList<string> Extensions =
     [
         ".zip", ".zipx", ".7z", ".rar", ".ace",
-        ".tar", ".gz", ".tgz", ".bz2", ".tbz", ".tbz2", ".xz", ".txz", ".iso",
+        ".tar", ".gz", ".tgz", ".bz2", ".tbz", ".tbz2", ".xz", ".txz", ".iso", ".udf",
     ];
 
     public static string OpenWithProgidsKey(string extension) => $@"Software\Classes\{extension}\OpenWithProgids";
