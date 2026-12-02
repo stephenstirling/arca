@@ -195,6 +195,26 @@ public sealed class ArchiveServiceTests : IDisposable
     }
 
     [Fact]
+    public void Aborting_an_overwrite_keeps_the_existing_file_intact()
+    {
+        var zip = MakeZip("overwrite-abort.zip", ("a.txt", new byte[100_000]));
+        var output = OutDir();
+        var destination = Path.Combine(output, "a.txt");
+        File.WriteAllText(destination, "original contents");
+
+        var result = ArchiveService.Extract(zip, output, new ExtractOptions
+        {
+            SmartFolder = false,
+            Overwrite = OverwriteMode.Overwrite,
+            Limits = new SafetyLimits { MaxTotalBytes = 1_000 },
+        });
+
+        Assert.False(result.Completed);
+        Assert.Equal("original contents", File.ReadAllText(destination));
+        Assert.Equal(0, result.FilesExtracted);
+    }
+
+    [Fact]
     public void Reports_progress_for_each_file()
     {
         var zip = MakeZip("p.zip", ("a.txt", Text("A")), ("b.txt", Text("B")), ("c.txt", Text("C")));
