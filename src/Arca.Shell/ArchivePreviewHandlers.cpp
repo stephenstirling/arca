@@ -15,6 +15,7 @@
 #include <cwchar>
 #include <cwctype>
 #include <iterator>
+#include <new>
 
 namespace {
 const CLSID ThumbnailId = { 0x71f39f36, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x06} };
@@ -142,7 +143,7 @@ ArchiveInfo Inspect(IStream* stream, const std::wstring& path) {
 
     if (!path.empty()) {
         std::wstring lower = path;
-        std::transform(lower.begin(), lower.end(), lower.begin(), towlower);
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](wchar_t ch) { return static_cast<wchar_t>(towlower(ch)); });
         bool volume = EndsWithInsensitive(lower, L".7z.001") ||
             (lower.find(L".part") != std::wstring::npos && lower.find(L".rar") != std::wstring::npos) ||
             EndsWithInsensitive(lower, L".r00") || EndsWithInsensitive(lower, L".z01");
@@ -308,6 +309,7 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetWindow(HWND parent, const RECT* rect) override {
         if (!parent || !rect) return E_INVALIDARG;
+        if (child_ && GetParent(child_) != parent) SetParent(child_, parent);
         parent_ = parent; rect_ = *rect;
         if (child_) MoveWindow(child_, rect_.left, rect_.top, rect_.right - rect_.left, rect_.bottom - rect_.top, TRUE);
         return S_OK;
