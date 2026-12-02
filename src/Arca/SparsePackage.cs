@@ -22,16 +22,20 @@ internal static class SparsePackage
             return false;
         }
         var external = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+        var marker = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arca", "explorer-location.txt");
         var script = "$ErrorActionPreference = 'Stop'; " +
             "$package = Get-AppxPackage -Name '" + PackageName + "'; " +
-            "if ($package -and $package.InstallLocation -eq '" + Escape(external) + "') { exit 0 }; " +
-            "Add-AppxPackage -Path '" + Escape(package) + "' -ExternalLocation '" + Escape(external) + "' -ForceUpdateFromAnyVersion -ErrorAction Stop";
+            "$marker = '" + Escape(marker) + "'; " +
+            "if ($package -and ((Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq '" + Escape(external) + "'))) { exit 0 }; " +
+            "Add-AppxPackage -Path '" + Escape(package) + "' -ExternalLocation '" + Escape(external) + "' -ForceUpdateFromAnyVersion -ErrorAction Stop; " +
+            "New-Item -ItemType Directory -Force (Split-Path $marker) | Out-Null; Set-Content -Path $marker -Value '" + Escape(external) + "'";
         return RunPowerShell(script, "register");
     }
 
     public static bool Unregister()
     {
-        var script = "$ErrorActionPreference = 'Stop'; Get-AppxPackage -Name '" + PackageName + "' | Remove-AppxPackage -ErrorAction SilentlyContinue";
+        var marker = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arca", "explorer-location.txt");
+        var script = "$ErrorActionPreference = 'Stop'; Get-AppxPackage -Name '" + PackageName + "' | Remove-AppxPackage -ErrorAction SilentlyContinue; Remove-Item '" + Escape(marker) + "' -Force -ErrorAction SilentlyContinue";
         return RunPowerShell(script, "unregister");
     }
 
