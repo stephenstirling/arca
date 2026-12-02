@@ -52,6 +52,17 @@ public sealed class VolumesTests : IDisposable
     }
 
     [Fact]
+    public void A_numeric_filename_does_not_count_itself_as_a_later_split_volume()
+    {
+        var path = Touch("report.2024");
+
+        var set = Volumes.Find(path);
+
+        Assert.Equal(VolumeKind.Single, set.Kind);
+        Assert.Equal(path, set.OpenPath);
+    }
+
+    [Fact]
     public void New_style_rar_volumes_start_at_part_one_with_the_same_padding()
     {
         Touch("film.part01.rar"); Touch("film.part02.rar"); var second = Path.Combine(_work, "film.part02.rar");
