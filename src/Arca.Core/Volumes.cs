@@ -64,10 +64,15 @@ public static class Volumes
             var width = m.Groups["n"].Length;
             string Part(int i) => Path.Combine(dir, $"{m.Groups["base"].Value}.{i.ToString(CultureInfo.InvariantCulture).PadLeft(width, '0')}");
             var parts = Consecutive(Part, 1);
-            // "report.2024" is a name ending in digits, not a piece of a split archive.
+            // A lone numeric filename (for example report.0001) is ambiguous. Treat it as
+            // an ordinary archive unless another numbered piece proves it is a split set.
+            if (parts.Count == 1 &&
+                string.Equals(Path.GetFullPath(parts[0]), full, StringComparison.OrdinalIgnoreCase) &&
+                !HasPartAfter(Part, 2, 9_999))
+                return Single(full);
             if (parts.Count == 0)
             {
-                // Exclude the file being opened: an ordinary name such as report.2024 must not count itself as a later volume.
+                // The opened file is a later piece and the first piece is missing.
                 if (!HasPartAfter(Part, 1, 9_999, full)) return Single(full);
                 throw new MissingPartException(Path.GetFileName(Part(1)));
             }
