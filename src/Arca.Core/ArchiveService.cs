@@ -307,7 +307,7 @@ public static class ArchiveService
     /// </summary>
     private static bool Walk(VolumeSet set, ArchiveFormat format, ReaderOptions readerOptions, Func<IEntry, Func<Stream>, bool> handle)
     {
-        if (format is ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz)
+        if (format is ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz or ArchiveFormat.Ace)
         {
             using var stream = OpenWhole(set);
             using var streamReader = ReaderFactory.Open(stream, readerOptions);
