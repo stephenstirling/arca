@@ -238,6 +238,7 @@ public:
         if (info_.format == L"ZIP") background = RGB(35, 86, 145);
         else if (info_.format == L"7-Zip") background = RGB(42, 112, 91);
         else if (info_.format == L"RAR") background = RGB(137, 76, 48);
+        else if (info_.format == L"ACE") background = RGB(126, 86, 48);
         else if (info_.format == L"TAR" || info_.format == L"GZIP" || info_.format == L"BZIP2" || info_.format == L"XZ") background = RGB(104, 76, 143);
         DWORD dibColor = (GetRValue(background) << 16) | (GetGValue(background) << 8) | GetBValue(background);
         std::fill_n(static_cast<DWORD*>(pixels), static_cast<size_t>(side) * side, dibColor);
