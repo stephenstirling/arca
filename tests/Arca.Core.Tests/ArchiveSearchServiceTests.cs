@@ -44,6 +44,9 @@ public sealed class ArchiveSearchServiceTests
             new("../outside.txt", false, 20, 10, false, null, "Path escapes archive"),
             new("folder/../../outside.txt", false, 20, 10, false, null, null),
             new("folder//empty.txt", false, 20, 10, false, null, null),
+            new("/rooted.txt", false, 20, 10, false, null, null),
+            new(@"C:\\Windows\\system.ini", false, 20, 10, false, null, null),
+            new("file.txt:secret", false, 20, 10, false, null, null),
             new("", false, 20, 10, false, null, null));
 
         Assert.Empty(ArchiveSearchService.CreateDocuments(listing));
