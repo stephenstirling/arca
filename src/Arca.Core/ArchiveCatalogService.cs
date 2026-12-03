@@ -154,6 +154,7 @@ public sealed class ArchiveCatalogService
 
         await using var command = connection.CreateCommand();
         command.CommandText = """
+            PRAGMA foreign_keys=ON;
             PRAGMA journal_mode=WAL;
             PRAGMA synchronous=NORMAL;
             CREATE TABLE IF NOT EXISTS archives (
@@ -267,7 +268,22 @@ public sealed class ArchiveCatalogService
         {
             token.ThrowIfCancellationRequested();
             bool underRoot = roots.Any(root => IsUnderRoot(path, root));
-            if (!underRoot || seen.Contains(path) || File.Exists(path)) continue;
+            if (!underRoot || seen.Contains(path)) continue;
+            if (File.Exists(path))
+            {
+                try
+                {
+                    if (ArchiveFormats.CanRead(FormatDetector.DetectFile(path))) continue;
+                }
+                catch (Exception ex) when (IsRecoverable(ex)) { }
+            }
+
+            await using (var deleteDocuments = connection.CreateCommand())
+            {
+                deleteDocuments.CommandText = "DELETE FROM documents WHERE archive_path=$path COLLATE NOCASE;";
+                deleteDocuments.Parameters.AddWithValue("$path", path);
+                await deleteDocuments.ExecuteNonQueryAsync(token);
+            }
             parameter.Value = path;
             removed += await delete.ExecuteNonQueryAsync(token);
         }
