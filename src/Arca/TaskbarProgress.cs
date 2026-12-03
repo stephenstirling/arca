@@ -52,7 +52,7 @@ internal sealed class TaskbarProgress : IDisposable
     {
         if (_taskbar is null) return;
         try { _taskbar.SetProgressState(_window, TaskbarProgressState.NoProgress); }
-        catch (COMException) { Release(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { Release(); }
         _lastPercent = -1;
     }
 
@@ -64,13 +64,16 @@ internal sealed class TaskbarProgress : IDisposable
             _taskbar.SetProgressState(_window, state);
             _lastPercent = -1;
         }
-        catch (COMException) { Release(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { Release(); }
     }
 
     private void Release()
     {
         if (_taskbar is not null && Marshal.IsComObject(_taskbar))
-            Marshal.ReleaseComObject(_taskbar);
+        {
+            try { Marshal.ReleaseComObject(_taskbar); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { }
+        }
         _taskbar = null;
         _lastPercent = -1;
     }
