@@ -5,8 +5,7 @@ using System.Text.RegularExpressions;
 namespace Arca.Core;
 
 /// <summary>
-/// Makes .7z archives and password-protected (AES-256) archives with the 7za.exe that ships next to Arca
-/// (see third-party/7-Zip/README.md), which SharpCompress cannot write. Only ever used for creating, never reading.
+/// Runs the 7za.exe that ships next to Arca (see third-party/7-Zip/README.md) for archive creation. The same executable is used by CabArchiveService for CAB reading.
 /// </summary>
 internal static class SevenZipCli
 {

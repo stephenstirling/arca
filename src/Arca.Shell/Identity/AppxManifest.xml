@@ -62,6 +62,7 @@
             <desktop5:ItemType Type=".txz"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
             <desktop5:ItemType Type=".iso"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
             <desktop5:ItemType Type=".udf"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".cab"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
             <desktop5:ItemType Type="*"><desktop5:Verb Id="ArcaCreateArchive" Clsid="71F39F35-2A4B-4B8C-916E-7C3B4A881105" /><desktop5:Verb Id="ArcaSearchWithPorta" Clsid="71F39F39-2A4B-4B8C-916E-7C3B4A881109" /><desktop5:Verb Id="ArcaCreateZip" Clsid="71F39F40-2A4B-4B8C-916E-7C3B4A881110" /><desktop5:Verb Id="ArcaCreate7z" Clsid="71F39F41-2A4B-4B8C-916E-7C3B4A881111" /></desktop5:ItemType>
             <desktop5:ItemType Type="Directory"><desktop5:Verb Id="ArcaCreateArchive" Clsid="71F39F35-2A4B-4B8C-916E-7C3B4A881105" /><desktop5:Verb Id="ArcaSearchWithPorta" Clsid="71F39F39-2A4B-4B8C-916E-7C3B4A881109" /></desktop5:ItemType>
           </desktop4:FileExplorerContextMenus>
@@ -84,6 +85,7 @@
               <uap:FileType>.txz</uap:FileType>
               <uap:FileType>.iso</uap:FileType>
               <uap:FileType>.udf</uap:FileType>
+              <uap:FileType>.cab</uap:FileType>
               <uap:FileType>.001</uap:FileType>
             </uap:SupportedFileTypes>
             <desktop2:ThumbnailHandler Clsid="71F39F36-2A4B-4B8C-916E-7C3B4A881106" />

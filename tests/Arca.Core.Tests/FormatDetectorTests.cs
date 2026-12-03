@@ -84,6 +84,7 @@ public class FormatDetectorTests
         Assert.True(ArchiveFormats.CanRead(ArchiveFormat.Rar5));
         Assert.True(ArchiveFormats.CanRead(ArchiveFormat.Ace));
         Assert.True(ArchiveFormats.CanRead(ArchiveFormat.SevenZip));
+        Assert.True(ArchiveFormats.CanRead(ArchiveFormat.Cab));
         Assert.False(ArchiveFormats.CanRead(ArchiveFormat.Zstd));
         Assert.False(ArchiveFormats.CanRead(ArchiveFormat.Unknown));
     }
