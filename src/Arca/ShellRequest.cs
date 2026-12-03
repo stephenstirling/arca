@@ -10,10 +10,14 @@ public enum ShellVerb
     ExtractToFolder,
     /// <summary>"a": pack the files and folders into a new archive.</summary>
     Add,
+    /// <summary>"zip": create a ZIP archive using the default settings.</summary>
+    AddZip,
+    /// <summary>"7z": create a 7-Zip archive using the default settings.</summary>
+    AddSevenZip,
 }
 
 /// <summary>
-/// What File Explorer's right-click menu asked for: <c>Arca.exe e|x|a "path"</c>.
+/// What File Explorer's right-click menu asked for: <c>Arca.exe e|x|a|zip|7z "path"</c>.
 /// Explorer starts one Arca per selected item, so the first one to start collects the paths of the others for a
 /// moment (they hand theirs over through a named pipe and exit) and then shows one window for all of them.
 /// </summary>
@@ -33,6 +37,8 @@ public sealed record ShellRequest(ShellVerb Verb, IReadOnlyList<string> Paths)
             "e" => ShellVerb.ExtractHere,
             "x" => ShellVerb.ExtractToFolder,
             "a" => ShellVerb.Add,
+            "zip" => ShellVerb.AddZip,
+            "7z" => ShellVerb.AddSevenZip,
             _ => null,
         };
         if (verb is null) return null;

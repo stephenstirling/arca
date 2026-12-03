@@ -371,7 +371,7 @@ public sealed partial class MainWindow : Window
     private static readonly PackLevel[] PackLevels = { PackLevel.Normal, PackLevel.Maximum, PackLevel.Fast, PackLevel.Store };
 
     /// <summary>Asks for a name, format and place, makes the archive, then opens it.</summary>
-    public async Task CreateArchiveAsync(IReadOnlyList<string> sources)
+    public async Task CreateArchiveAsync(IReadOnlyList<string> sources, int preferredFormatIndex = 0)
     {
         if (_busy || sources.Count == 0) return;
         await WhenLoadedAsync();   // started from Explorer, this runs before the window has a XamlRoot for its dialog
@@ -388,7 +388,9 @@ public sealed partial class MainWindow : Window
                 ? "Packing " + Path.GetFileName(first)
                 : $"Packing {sources.Count:N0} items: " + string.Join(", ", sources.Take(3).Select(p => Path.GetFileName(Path.TrimEndingDirectorySeparator(p)))) + (sources.Count > 3 ? ", …" : ""),
         };
-        var nameBox = new TextBox { Header = "Archive name", Text = ArchiveWriter.SuggestName(sources, CreateFormat.Zip) };
+        preferredFormatIndex = Math.Clamp(preferredFormatIndex, 0, CreateFormats.Length - 1);
+        var preferredFormat = CreateFormats[preferredFormatIndex];
+        var nameBox = new TextBox { Header = "Archive name", Text = ArchiveWriter.SuggestName(sources, preferredFormat) };
         var formatBox = new ComboBox { Header = "Format", ItemsSource = CreateFormats.Select(ArchiveWriter.DisplayName).ToList(), SelectedIndex = 0, MinWidth = 170 };
         var levelBox = new ComboBox
         {
@@ -435,6 +437,7 @@ public sealed partial class MainWindow : Window
                         : "Encrypted with AES-256. File names stay visible, and Windows' own zip folders can't open it: use Arca or 7-Zip.";
         }
         UpdatePasswordHint();
+        if (preferredFormatIndex != 0) formatBox.SelectedIndex = preferredFormatIndex;
         changeButton.Click += async (_, _) =>
         {
             var picked = await PickFolderAsync();
