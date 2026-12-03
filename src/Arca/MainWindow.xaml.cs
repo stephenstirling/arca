@@ -603,6 +603,7 @@ public sealed partial class MainWindow : Window
             var more = result.Skipped.Count > 5 ? $"\n…and {result.Skipped.Count - 5:N0} more." : "";
             ShowMessage(InfoBarSeverity.Warning, $"Created {archiveName}, but {result.Skipped.Count:N0} {Plural(result.Skipped.Count, "item")} left out",
                 message + "\n" + examples + more);
+            OperationNotifications.Show("Archive created with warnings", $"{result.Skipped.Count:N0} items were left out of {archiveName}.");
         }
         else
         {
@@ -768,10 +769,12 @@ public sealed partial class MainWindow : Window
         catch (OperationCanceledException)
         {
             ShowMessage(InfoBarSeverity.Informational, "Recovery cancelled", "The original archive was not changed. No replacement archive was published.");
+            OperationNotifications.Show("Archive recovery cancelled", "The original archive was not changed.");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             ShowMessage(InfoBarSeverity.Error, "Recovery couldn't finish", ex.Message);
+            OperationNotifications.Show("Archive recovery failed", ex.Message);
         }
         finally
         {
@@ -810,6 +813,7 @@ public sealed partial class MainWindow : Window
         catch (OperationCanceledException)
         {
             ShowMessage(InfoBarSeverity.Informational, "Test cancelled", "");
+            OperationNotifications.Show("Archive test cancelled", Path.GetFileName(listing.ArchivePath));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -1033,21 +1037,32 @@ public sealed partial class MainWindow : Window
             }, token);
 
             if (code == 0)
+            {
                 ShowMessage(InfoBarSeverity.Success, "Microsoft Defender found no threats",
                     $"It checked {name} and the files inside it. Defender only recognises known malware, so Arca's own safety checks still apply.");
+                OperationNotifications.Show("Microsoft Defender scan complete", name + ": no threats found.");
+            }
             else if (code == 2)
+            {
                 ShowMessage(InfoBarSeverity.Error, "Microsoft Defender found a threat",
                     $"Don't extract {name}. Defender will handle it as set in Windows Security (usually it moves the file to quarantine).");
+                OperationNotifications.Show("Microsoft Defender found a threat", name + ". Do not extract it.");
+            }
             else
+            {
                 ShowMessage(InfoBarSeverity.Warning, "The scan didn't finish", $"Defender's scanner stopped with code {code}.");
+                OperationNotifications.Show("Microsoft Defender scan incomplete", name + ": exit code " + code + ".");
+            }
         }
         catch (OperationCanceledException)
         {
             ShowMessage(InfoBarSeverity.Informational, "Scan cancelled", "");
+            OperationNotifications.Show("Microsoft Defender scan cancelled", name);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             ShowMessage(InfoBarSeverity.Error, "The scan couldn't run", ex.Message);
+            OperationNotifications.Show("Microsoft Defender scan failed", ex.Message);
         }
         finally
         {
@@ -1366,6 +1381,7 @@ public sealed partial class MainWindow : Window
 
     private void ReportProgress(ExtractProgress progress, long total, string operation)
     {
+        if (_cts?.IsCancellationRequested == true) return;
         BusyText.Text = progress.FilesExtracted > 0
             ? $"{operation}: {progress.FilesExtracted:N0} files, {ArchiveService.FormatBytes(progress.BytesWritten)}   {progress.CurrentEntry}"
             : $"{operation}: {ArchiveService.FormatBytes(progress.BytesWritten)}   {progress.CurrentEntry}";
