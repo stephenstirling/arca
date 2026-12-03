@@ -35,6 +35,8 @@ selected item's name to Porta's local search interface when Porta is installed. 
 apps, games, Windows tools, recent files, Ocula people index and configured web/Wikipedia results. The search hand-off
 uses a per-user URI registration; Arca does not need to know where Porta is installed.
 
+Arca can also build a local, incremental SQLite catalog of archive contents for external search providers. Run `Arca.exe --index-archives <catalog.db> <directory> [directory...]` to scan roots, update changed archives, and remove stale entries. The catalog API is documented in [Incremental archive catalog](docs/incremental-archive-catalog.md).
+
 ## Roadmap (from the WinRAR / 7-Zip gap list)
 
 1. Preview files inside an archive without extracting; thumbnail grid for photo archives (pairs with Ocula)
