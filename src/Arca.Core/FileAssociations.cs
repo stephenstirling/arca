@@ -24,7 +24,7 @@ public static class FileAssociations
     public static readonly IReadOnlyList<string> Extensions =
     [
         ".zip", ".zipx", ".7z", ".rar", ".ace",
-        ".tar", ".gz", ".tgz", ".bz2", ".tbz", ".tbz2", ".xz", ".txz", ".iso", ".udf",
+        ".tar", ".gz", ".tgz", ".bz2", ".tbz", ".tbz2", ".xz", ".txz", ".iso", ".udf", ".cab",
     ];
 
     public static string OpenWithProgidsKey(string extension) => $@"Software\Classes\{extension}\OpenWithProgids";
@@ -46,7 +46,7 @@ public static class FileAssociations
             new(ApplicationKey + @"\shell\open\command", "", command),
 
             new(CapabilitiesKey, "ApplicationName", RegisteredName),
-            new(CapabilitiesKey, "ApplicationDescription", "Open, test and extract ZIP/ZIPX, 7z, RAR, ACE, TAR and ISO images."),
+            new(CapabilitiesKey, "ApplicationDescription", "Open, test and extract ZIP/ZIPX, 7z, RAR, ACE, TAR, ISO/UDF images and CAB files."),
             new(CapabilitiesKey, "ApplicationIcon", icon),
             new(RegisteredApplicationsKey, RegisteredName, CapabilitiesKey),
         };

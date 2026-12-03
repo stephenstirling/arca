@@ -23,7 +23,7 @@ public static class ArchiveFormats
     /// <summary>True for the formats the reader in this build can open. The rest are recognised so Arca can say so plainly.</summary>
     public static bool CanRead(ArchiveFormat format) => format is
         ArchiveFormat.Zip or ArchiveFormat.SevenZip or ArchiveFormat.Rar4 or ArchiveFormat.Rar5 or ArchiveFormat.Ace or
-        ArchiveFormat.Tar or ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz or ArchiveFormat.Iso;
+        ArchiveFormat.Tar or ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz or ArchiveFormat.Iso or ArchiveFormat.Cab;
 
     public static string DisplayName(ArchiveFormat format) => format switch
     {

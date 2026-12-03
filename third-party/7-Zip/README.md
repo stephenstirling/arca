@@ -1,7 +1,6 @@
 # 7-Zip (7za.exe)
 
-Arca uses 7-Zip's standalone command-line program to create `.7z` archives and password-protected (AES-256) archives,
-which the managed library it reads archives with (SharpCompress) cannot write. Reading never uses it.
+Arca uses 7-Zip's standalone command-line program to read Microsoft Cabinet (`.cab`) archives and to create `.7z` archives and password-protected (AES-256) archives. CAB reading uses 7-Zip's stored, MSZIP, Quantum and LZX decoders, including linked cabinet sets when the required volumes are available.
 
 - File: `7za.exe`, the 64-bit (`x64/`) copy from the official **7-Zip Extra 26.05** package by Igor Pavlov,
   `7z2605-extra.7z` from <https://github.com/ip7z/7zip/releases/tag/26.05>.
