@@ -17,7 +17,7 @@ internal sealed class TaskbarProgress : IDisposable
             _taskbar = (ITaskbarList3)new TaskbarList();
             _taskbar.HrInit();
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException or TypeLoadException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             Release();
         }
@@ -45,7 +45,7 @@ internal sealed class TaskbarProgress : IDisposable
             _taskbar.SetProgressValue(_window, (ulong)completed, (ulong)total);
             _lastPercent = percent;
         }
-        catch (COMException) { Release(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { Release(); }
     }
 
     public void Clear()
