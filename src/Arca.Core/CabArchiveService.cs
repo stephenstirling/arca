@@ -258,14 +258,14 @@ internal static class CabArchiveService
         var entries = new List<CabEntry>();
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool inEntries = false;
-        tooMany = false;
+        bool foundTooMany = false;
 
         void Flush()
         {
             if (!inEntries || !values.TryGetValue("Path", out var path)) { values.Clear(); return; }
             var attributes = values.GetValueOrDefault("Attributes", "");
             bool directory = attributes.Contains('D') || path.EndsWith('/') || path.EndsWith('\\');
-            if (entries.Count >= maxEntries) { tooMany = true; values.Clear(); return; }
+            if (entries.Count >= maxEntries) { foundTooMany = true; values.Clear(); return; }
             long size = ParseLong(values.GetValueOrDefault("Size"));
             long packed = ParseLong(values.GetValueOrDefault("Packed Size"));
             uint.TryParse(values.GetValueOrDefault("CRC"), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var crc);
@@ -295,6 +295,7 @@ internal static class CabArchiveService
             if (separator > 0) values[line[..separator]] = line[(separator + 3)..];
         }
         Flush();
+        tooMany = foundTooMany;
         return entries;
     }
 
