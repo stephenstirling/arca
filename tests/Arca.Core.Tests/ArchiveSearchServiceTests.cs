@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Arca.Core;
 using Xunit;
 
@@ -22,9 +23,7 @@ public sealed class ArchiveSearchServiceTests
             new("photos/", true, 0, 0, false, null, null),
             new("photos\\portrait.JPG", false, 1200, 700, false, modified, null),
             new("notes/readme.txt", false, 80, 50, false, null, null));
-
         var documents = ArchiveSearchService.CreateDocuments(listing);
-
         Assert.Equal(2, documents.Count);
         Assert.Equal("portrait.JPG", documents[0].Name);
         Assert.Equal(".JPG", documents[0].Extension);
@@ -49,8 +48,25 @@ public sealed class ArchiveSearchServiceTests
             new(@"C:\\Windows\\system.ini", false, 20, 10, false, null, null),
             new("file.txt:secret", false, 20, 10, false, null, null),
             new("", false, 20, 10, false, null, null));
-
         Assert.Empty(ArchiveSearchService.CreateDocuments(listing));
+    }
+
+    [Fact]
+    public void ExportsVersionedCamelCaseJsonWithoutUnsafeEntries()
+    {
+        var json = ArchiveSearchService.SerializeExport(Listing(
+            new("folder/", true, 0, 0, false, null, null),
+            new("folder/notes.txt", false, 128, 64, false, null, null),
+            new("../outside.txt", false, 999, 1, false, null, "Unsafe path")), maxDocuments: 1);
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        Assert.Equal(1, root.GetProperty("schemaVersion").GetInt32());
+        Assert.Equal("ZIP", root.GetProperty("format").GetString());
+        var entry = Assert.Single(root.GetProperty("entries").EnumerateArray());
+        Assert.Equal("notes.txt", entry.GetProperty("name").GetString());
+        Assert.Equal("folder/notes.txt", entry.GetProperty("entryPath").GetString());
+        Assert.Equal(128, entry.GetProperty("size").GetInt64());
+        Assert.False(entry.TryGetProperty("unsafeReason", out _));
     }
 
     [Fact]
@@ -59,9 +75,7 @@ public sealed class ArchiveSearchServiceTests
         var listing = Listing(
             new("one.txt", false, 1, 1, false, null, null),
             new("two.txt", false, 1, 1, false, null, null));
-
         var documents = ArchiveSearchService.CreateDocuments(listing, maxDocuments: 1);
-
         Assert.Single(documents);
         Assert.Equal("one.txt", documents[0].Name);
     }
