@@ -13,6 +13,8 @@ internal static class Cli
     {
         if (args.Length > 0 && args[0].Equals("--search-index", StringComparison.OrdinalIgnoreCase))
             return SearchIndex(args);
+        if (args.Length > 0 && args[0].Equals("--index-archives", StringComparison.OrdinalIgnoreCase))
+            return IndexArchives(args);
         if (args.Any(a => a.Equals("--version", StringComparison.OrdinalIgnoreCase)))
         {
             Print($"Arca {Version}");
@@ -29,6 +31,28 @@ internal static class Cli
         if (args.Any(a => a.Equals("--unregister", StringComparison.OrdinalIgnoreCase)))
             return Unregister();
         return null;
+    }
+
+
+    private static int IndexArchives(string[] args)
+    {
+        if (args.Length < 3 || string.IsNullOrWhiteSpace(args[1]))
+        {
+            Print(JsonSerializer.Serialize(new { schemaVersion = 1, error = "Usage: Arca.exe --index-archives <catalog.db> <directory> [directory...]" }));
+            return 2;
+        }
+
+        try
+        {
+            var result = new ArchiveCatalogService().IndexAsync(args[1], args.Skip(2)).GetAwaiter().GetResult();
+            Print(JsonSerializer.Serialize(new { schemaVersion = 1, result }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+            return result.Errors.Count == 0 && !result.LimitReached ? 0 : 1;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        {
+            Print(JsonSerializer.Serialize(new { schemaVersion = 1, error = ex.Message }));
+            return 2;
+        }
     }
 
     private static int SearchIndex(string[] args)
