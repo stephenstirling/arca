@@ -1,23 +1,18 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
+using Arca.Core;
 
 namespace Arca;
 
-/// <summary>
-/// The few command-line switches other programs (Integra) use to manage Arca:
-///   Arca.exe --version   prints the version
-///   Arca.exe --status    prints the version and whether any Arca window is open (exit code 0 = running, 1 = not)
-///   Arca.exe --quit      closes every open Arca window and waits for them to go (exit code 0 = closed or wasn't running, 1 = still running)
-///   Arca.exe --unregister  removes Arca from "Open with" and Default apps (exit code 0 = done, 1 = the registry refused)
-/// Anything else starts Arca as usual (a file path opens that archive).
-/// Arca can have several windows at once, so "running" means "another Arca.exe process exists", found by name.
-/// </summary>
 internal static class Cli
 {
-    /// <summary>Handles a switch and returns the exit code, or null when <paramref name="args"/> holds no switch (start Arca).</summary>
     public static int? TryRun(string[] args)
     {
+        if (args.Length > 0 && args[0].Equals("--search-index", StringComparison.OrdinalIgnoreCase))
+            return SearchIndex(args);
         if (args.Any(a => a.Equals("--version", StringComparison.OrdinalIgnoreCase)))
         {
             Print($"Arca {Version}");
@@ -36,7 +31,41 @@ internal static class Cli
         return null;
     }
 
-    /// <summary>The version in this exe's file properties, e.g. "0.1.0" (any "+commit" suffix dropped).</summary>
+    private static int SearchIndex(string[] args)
+    {
+        if (args.Length < 2 || string.IsNullOrWhiteSpace(args[1]))
+        {
+            Print(JsonSerializer.Serialize(new { schemaVersion = 1, error = "Usage: Arca.exe --search-index <archive> [--max-documents <count>]" }));
+            return 2;
+        }
+
+        int maxDocuments = ArchiveSearchService.DefaultMaxDocuments;
+        for (int i = 2; i < args.Length; i++)
+        {
+            if (args[i].Equals("--max-documents", StringComparison.OrdinalIgnoreCase)
+                && i + 1 < args.Length
+                && int.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out var parsed))
+            {
+                maxDocuments = parsed;
+                continue;
+            }
+            Print(JsonSerializer.Serialize(new { schemaVersion = 1, error = $"Invalid search-index option: {args[i]}" }));
+            return 2;
+        }
+
+        try
+        {
+            var listing = ArchiveService.List(args[1]);
+            Print(ArchiveSearchService.SerializeExport(listing, maxDocuments));
+            return 0;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        {
+            Print(JsonSerializer.Serialize(new { schemaVersion = 1, error = ex.Message }));
+            return 2;
+        }
+    }
+
     public static string Version
     {
         get
@@ -67,16 +96,13 @@ internal static class Cli
             Print("Arca is not running.");
             return 0;
         }
-
         try
         {
-            // Ask each window to close the normal way, so an extraction in progress gets the chance to stop cleanly.
             foreach (var p in others)
             {
                 try { p.CloseMainWindow(); }
-                catch (InvalidOperationException) { }   // already gone
+                catch (InvalidOperationException) { }
             }
-
             for (int i = 0; i < 100; i++)
             {
                 Thread.Sleep(100);
@@ -116,8 +142,6 @@ internal static class Cli
         catch (InvalidOperationException) { return true; }
     }
 
-    // Arca is a windowed program, so it has no console of its own. Output goes to the caller's pipe when
-    // one is attached (Integra, `| more`), otherwise to the console of the terminal that started it.
     [DllImport("kernel32.dll")] private static extern IntPtr GetStdHandle(int which);
     [DllImport("kernel32.dll")] private static extern uint GetFileType(IntPtr handle);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool AttachConsole(int processId);
@@ -130,19 +154,12 @@ internal static class Cli
         {
             var handle = GetStdHandle(StdOutput);
             Stream stream;
-            // GetFileType is 0 (unknown) for a handle that points at nothing usable.
             if (handle != IntPtr.Zero && handle != new IntPtr(-1) && GetFileType(handle) != 0)
-            {
                 stream = Console.OpenStandardOutput();
-            }
             else if (AttachConsole(AttachParentProcess))
-            {
                 stream = new FileStream("CONOUT$", FileMode.Open, FileAccess.Write);
-            }
             else
-            {
-                return; // started with no console and no pipe: nowhere to print
-            }
+                return;
             using (stream)
             {
                 var bytes = new UTF8Encoding(false).GetBytes(text + "\r\n");
