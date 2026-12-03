@@ -647,6 +647,7 @@ public sealed partial class MainWindow : Window
             ? selection.SelectMany(n => n.IsFolder ? n.Descendants().Prepend(n) : new[] { n })
             : _root.Descendants();
         if (scope.Any(n => n.IsEncrypted) && !await EnsurePasswordAsync()) return;
+        long expectedBytes = scope.Where(n => !n.IsFolder).Sum(n => Math.Max(0, n.Size));
 
         var options = new ExtractOptions
         {
@@ -661,7 +662,7 @@ public sealed partial class MainWindow : Window
         HideMessage();
         SetBusy("Extracting…");
         var token = NewToken();
-        var progress = new Progress<ExtractProgress>(p => ReportProgress(p, listing.TotalSize, "Extracting"));
+        var progress = new Progress<ExtractProgress>(p => ReportProgress(p, expectedBytes, "Extracting"));
         try
         {
             var result = await Task.Run(() => ArchiveService.Extract(listing.ArchivePath, folder, options, progress, token), token);
