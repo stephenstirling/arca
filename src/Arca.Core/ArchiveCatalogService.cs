@@ -32,7 +32,7 @@ public sealed class ArchiveCatalogService
         foreach (var root in normalizedRoots)
             if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"Archive root does not exist: {root}");
 
-        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = fullCatalogPath }.ToString());
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = fullCatalogPath, Pooling = false }.ToString());
         await connection.OpenAsync(cancellationToken);
         await EnsureSchemaAsync(connection, cancellationToken);
 
@@ -103,7 +103,7 @@ public sealed class ArchiveCatalogService
         CancellationToken cancellationToken = default)
     {
         if (maxResults is < 1 or > 10_000) throw new ArgumentOutOfRangeException(nameof(maxResults));
-        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path.GetFullPath(catalogPath), Mode = SqliteOpenMode.ReadOnly }.ToString());
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path.GetFullPath(catalogPath), Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
         await connection.OpenAsync(cancellationToken);
         await EnsureSchemaAsync(connection, cancellationToken, readOnly: true);
 
