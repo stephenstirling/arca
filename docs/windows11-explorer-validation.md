@@ -34,9 +34,21 @@ Use a disposable test folder containing:
 | Two ZIPs | Arca > Open in Arca | Two Arca windows open, one per archive |
 | One file | Create archive with Arca | Arca opens its create-archive flow with that file selected |
 | Multiple files and folders | Create archive with Arca | Arca opens its create-archive flow with every selected item |
+| One file or folder | Send to > Create archive with Arca | Arca opens its create-archive flow with that item selected |
+| Multiple files and folders | Send to > Create archive with Arca | Arca opens one create-archive flow with every selected item |
+| Send to shortcut after Arca update | Send to > Create archive with Arca | Shortcut targets the currently running Arca version |
+| Explorer integration disabled | Send to menu | Arca shortcut is removed; other Send to items remain |
 | Password-protected archive | Extract here / Extract to folder | Arca prompts for the password and completes extraction |
 | Normal non-archive file | Right-click | No archive-only Arca submenu is shown |
 | Virtual shell item | Right-click | Arca commands remain hidden |
+
+## Send to integration
+
+Arca creates a per-user shortcut named **Create archive with Arca** in the Windows SendTo folder. Windows supplies all selected filesystem paths to the shortcut target; the shortcut uses Arca's existing `a` shell request, which gathers the selection and opens the normal create-archive dialog. The feature reuses the existing archive creation flow, compression options, safety checks, and progress/cancellation UI. It does not create a separate compression implementation.
+
+The shortcut is refreshed on Arca startup so it follows Integra's versioned install folder. Turning off the existing Explorer integration setting or running Arca's unregister path removes only Arca's shortcut. If Windows cannot create the shortcut, Arca continues to work and records no hard failure.
+
+Interactive validation is required on Windows 11. Confirm the Send to entry appears for files and folders, supports multiple selection, opens the normal create dialog, and disappears cleanly when Explorer integration is disabled or Arca is unregistered.
 
 ## Archive thumbnails and Preview pane
 
@@ -78,13 +90,13 @@ The property handler is read-only. It does not write metadata into archives, ext
 
 1. Install or extract Arca into version folder A and enable the modern Explorer menu.
 2. Confirm the Arca submenu appears on an archive and the create command appears on files/folders.
-3. Install the next Arca version into a different version folder B using Integra, then launch Arca from B.
-4. Confirm the registered package now points to B and all commands still work.
-5. Turn off the Explorer-menu setting and confirm the modern menu disappears after Explorer refresh.
-6. Re-enable it, then use Arca's normal uninstall/unregister path and confirm `Get-AppxPackage -Name StephenStirling.Arca` returns no package.
+3. Confirm **Send to > Create archive with Arca** appears for a file and a folder.
+4. Install the next Arca version into a different version folder B using Integra, then launch Arca from B.
+5. Confirm the registered package and Send to shortcut now point to B and all commands still work.
+6. Turn off the Explorer-menu setting and confirm the modern menu and Send to shortcut disappear after Explorer refresh.
+7. Re-enable it, then use Arca's normal uninstall/unregister path and confirm `Get-AppxPackage -Name StephenStirling.Arca` returns no package and Arca's Send to shortcut is gone.
 
 Record Windows version/build, Arca version, and any deployment error from the AppX deployment log if a step fails. Do not merge until the automated Windows build/package checks and this interactive matrix have passed.
-
 
 ## Drag-and-drop archive editing
 
@@ -102,7 +114,6 @@ Use a writable ZIP, 7z, or plain TAR archive containing at least two folders.
 | Any item while Arca is busy | Arca window or archive folder row | Drop is rejected; the running operation is not interrupted |
 
 For folder-row drops, verify that replacement confirmation names the paths inside the target folder and that the archive reopens at the same folder after the operation. Also verify that dragging files out and dropping them back into Arca does not accidentally add the extracted staging copies to the source archive.
-
 
 ## Compare two archives
 
