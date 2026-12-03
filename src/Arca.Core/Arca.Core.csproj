@@ -19,6 +19,8 @@
     <PackageReference Include="SharpCompress" Version="0.50.12" />
     <!-- Local persistent archive catalog; no service or network dependency. -->
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.0" />
+    <!-- Override the vulnerable transitive SQLitePCLRaw 2.1.11 native bundle. -->
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.13" />
     <!-- Read-only optical filesystem readers. Both packages are MIT-licensed and managed-only. -->
     <PackageReference Include="LTRData.DiscUtils.Iso9660" Version="1.0.91" />
     <PackageReference Include="LTRData.DiscUtils.Udf" Version="1.0.91" />
