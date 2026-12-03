@@ -68,16 +68,18 @@ bool ReadAt(IStream* stream, ULONGLONG offset, void* buffer, ULONG bytes) {
 std::wstring DecodeName(const BYTE* data, size_t size, bool utf8) {
     if (size == 0) return L"";
     UINT codePage = utf8 ? CP_UTF8 : CP_ACP;
-    int needed = MultiByteToWideChar(codePage, MB_ERR_INVALID_CHARS,
+    DWORD flags = utf8 ? MB_ERR_INVALID_CHARS : 0;
+    int needed = MultiByteToWideChar(codePage, flags,
         reinterpret_cast<LPCCH>(data), static_cast<int>(size), nullptr, 0);
     if (needed <= 0 && utf8) {
         codePage = CP_ACP;
-        needed = MultiByteToWideChar(codePage, 0, reinterpret_cast<LPCCH>(data),
+        flags = 0;
+        needed = MultiByteToWideChar(codePage, flags, reinterpret_cast<LPCCH>(data),
             static_cast<int>(size), nullptr, 0);
     }
     if (needed <= 0) return L"[filename unavailable]";
     std::wstring value(static_cast<size_t>(needed), L'\\0');
-    MultiByteToWideChar(codePage, 0, reinterpret_cast<LPCCH>(data),
+    MultiByteToWideChar(codePage, flags, reinterpret_cast<LPCCH>(data),
         static_cast<int>(size), value.data(), needed);
     for (auto& ch : value) if (ch < 32 || ch == 127) ch = L' ';
     return value;
@@ -222,10 +224,11 @@ ArchiveInfo Inspect(IStream* stream, const std::wstring& path) {
                                 info.compressed = FormatBytes(compressedTotal);
                                 info.uncompressed = FormatBytes(uncompressedTotal);
                                 if (uncompressedTotal == 0) info.ratio = L"Not meaningful (no uncompressed data)";
+                                else if (compressedTotal == 0) info.ratio = L"Unavailable (zero compressed-size metadata)";
                                 else {
                                     wchar_t ratioText[64]{};
                                     swprintf_s(ratioText, L"%.1f:1", static_cast<double>(uncompressedTotal) /
-                                        static_cast<double>(compressedTotal == 0 ? 1 : compressedTotal));
+                                        static_cast<double>(compressedTotal));
                                     info.ratio = ratioText;
                                 }
                                 std::wstring methodList;
@@ -371,8 +374,22 @@ public:
         if (label == L"GZIP") label = L"GZ";
         if (label == L"BZIP2") label = L"BZ2";
         if (label == L"Unknown archive") label = L"ARC";
-        DrawTextW(dc, label.c_str(), -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        SelectObject(dc, oldFont); DeleteObject(font); SelectObject(dc, old); DeleteDC(dc);
+        RECT labelRect{ 0, static_cast<LONG>(side * 0.24), static_cast<LONG>(side), static_cast<LONG>(side * 0.72) };
+        DrawTextW(dc, label.c_str(), -1, &labelRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(dc, oldFont);
+        DeleteObject(font);
+        std::wstring countLabel = info_.entries == L"Not available for this format"
+            ? L"ARCHIVE" : info_.entries + L" ITEMS";
+        HFONT smallFont = CreateFontW(static_cast<int>(std::max<UINT>(10, side / 14)), 0, 0, 0, FW_SEMIBOLD,
+            FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+        HGDIOBJ oldSmallFont = SelectObject(dc, smallFont);
+        RECT countRect{ 0, static_cast<LONG>(side * 0.67), static_cast<LONG>(side), static_cast<LONG>(side * 0.9) };
+        DrawTextW(dc, countLabel.c_str(), -1, &countRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(dc, oldSmallFont);
+        DeleteObject(smallFont);
+        SelectObject(dc, old);
+        DeleteDC(dc);
         *bitmap = image; *alpha = WTSAT_RGB;
         return S_OK;
     }
