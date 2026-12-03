@@ -54,7 +54,8 @@ public sealed class CabArchiveServiceTests : IDisposable
     [Fact]
     public void Rejects_path_traversal_in_cabinet_entries()
     {
-        if (!_canRunSevenZip) return;
+        if (!OperatingSystem.IsWindows()) return;
+        RequireSevenZip();
 
         var cab = MakeCab("../escaped.txt", Encoding.UTF8.GetBytes("must not escape"));
         var destination = Path.Combine(_work, "safe");
@@ -73,7 +74,8 @@ public sealed class CabArchiveServiceTests : IDisposable
     [Fact]
     public void Enforces_output_size_limits_without_committing_a_partial_file()
     {
-        if (!_canRunSevenZip) return;
+        if (!OperatingSystem.IsWindows()) return;
+        RequireSevenZip();
 
         var cab = MakeCab("large.bin", new byte[1024]);
         var destination = Path.Combine(_work, "limited");
