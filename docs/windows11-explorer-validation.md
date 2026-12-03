@@ -45,14 +45,18 @@ Use a folder containing valid ZIP, 7z, RAR, and TAR-family archives, plus a trun
 | Selection | Explorer view | Expected result |
 |---|---|---|
 | ZIP, 7z, RAR, or TAR archive | Medium, large, or extra-large icons | Arca thumbnail shows a format-specific tile |
-| ZIP archive | Preview pane | Format, size, entry count, file/folder counts, encryption detection, volume status, and an explicit not-tested integrity status |
-| ZIP64 archive | Preview pane | Entry count is marked as 65,535+ when the classic ZIP count is saturated |
+| ZIP archive | Preview pane | Format, archive size, entry/file/folder counts, compressed and uncompressed totals, expansion ratio, compression methods, encryption detection, volume status, file-type breakdown, archive comment, and an explicit not-tested integrity status |
+| ZIP archive with entries | Preview pane | A read-only listing shows up to the first 40 central-directory entries with file/folder labels; no entry data is extracted |
+| ZIP archive with a UTF-8 filename | Preview pane | Entry names render correctly; malformed names are handled without crashing Explorer |
+| ZIP archive with archive comment | Preview pane / Properties > Details | Comment is displayed with a 512-character presentation cap |
+| ZIP archive with more than 40,000 entries or a large central directory | Preview pane | Parsing remains bounded to an 8 MiB central directory and 100,000 entries; only the first 40 names are displayed |
+| ZIP64 archive | Preview pane | Entry count is marked as 65,535+ when the classic ZIP count is saturated; unavailable ZIP64 totals are not guessed |
 | Split ZIP archive | Preview pane on final volume | Multipart status is detected from ZIP end-of-central-directory metadata |
 | .7z.001 or .partNN.rar | Preview pane | Multipart status is detected from the volume filename |
 | Truncated or malformed archive | Preview pane | A short, safe diagnostic is shown; Explorer remains responsive |
 | Normal file renamed to .zip | Preview pane | Header is reported as unrecognized; no extraction or execution occurs |
 
-The native handler reads only a bounded header and, for ZIP, a bounded central-directory region. It never extracts archive entries. ZIP entry counts and encryption are reported only when the central directory can be parsed; other formats explicitly report unavailable metadata rather than guessing. Integrity is never claimed without a full test in Arca.
+The native handler reads only a bounded header and, for ZIP, a bounded central-directory region. It never extracts archive entries. ZIP entry counts, size totals, compression methods, file-type counts, comments, and encryption are reported only when the central directory can be parsed; the contents preview is limited to the first 40 names. Other formats explicitly report unavailable metadata rather than guessing. ZIP64 values that require ZIP64 locator/extra-field parsing remain unavailable rather than being inferred from saturated classic fields. Integrity is never claimed without a full test in Arca.
 
 Interactive validation is required on Windows 11. Confirm both thumbnail and Preview pane behavior after package registration, after an Integra versioned update, and after unregistering the package. Also confirm that turning off the existing Explorer integration setting removes the handlers after the package is unregistered.
 ## Native archive properties

@@ -17,6 +17,8 @@
 #include <cwctype>
 #include <iterator>
 #include <new>
+#include <map>
+#include <set>
 
 namespace {
 const CLSID ThumbnailId = { 0x71f39f36, 0x2a4b, 0x4b8c, {0x91,0x6e,0x7c,0x3b,0x4a,0x88,0x11,0x06} };
@@ -33,6 +35,13 @@ struct ArchiveInfo {
     std::wstring folders = L"Not available";
     std::wstring encryption = L"Not determined";
     std::wstring multipart = L"Not determined";
+    std::wstring compressed = L"Not available";
+    std::wstring uncompressed = L"Not available";
+    std::wstring ratio = L"Not available";
+    std::wstring methods = L"Not determined";
+    std::wstring comment = L"None";
+    std::wstring entryPreview;
+    std::wstring typeBreakdown;
     bool recognized = false;
 };
 
@@ -54,6 +63,40 @@ bool ReadAt(IStream* stream, ULONGLONG offset, void* buffer, ULONG bytes) {
     ULONG read = 0;
     HRESULT hr = stream->Read(buffer, bytes, &read);
     return (hr == S_OK || hr == S_FALSE) && read == bytes;
+}
+
+std::wstring DecodeName(const BYTE* data, size_t size, bool utf8) {
+    if (size == 0) return L"";
+    UINT codePage = utf8 ? CP_UTF8 : CP_ACP;
+    DWORD flags = utf8 ? MB_ERR_INVALID_CHARS : 0;
+    int needed = MultiByteToWideChar(codePage, flags,
+        reinterpret_cast<LPCCH>(data), static_cast<int>(size), nullptr, 0);
+    if (needed <= 0 && utf8) {
+        codePage = CP_ACP;
+        flags = 0;
+        needed = MultiByteToWideChar(codePage, flags, reinterpret_cast<LPCCH>(data),
+            static_cast<int>(size), nullptr, 0);
+    }
+    if (needed <= 0) return L"[filename unavailable]";
+    std::wstring value(static_cast<size_t>(needed), L'\0');
+    MultiByteToWideChar(codePage, flags, reinterpret_cast<LPCCH>(data),
+        static_cast<int>(size), value.data(), needed);
+    for (auto& ch : value) if (ch < 32 || ch == 127) ch = L' ';
+    return value;
+}
+
+std::wstring CompressionName(unsigned method) {
+    switch (method) {
+    case 0: return L"Stored";
+    case 8: return L"Deflate";
+    case 9: return L"Deflate64";
+    case 12: return L"BZip2";
+    case 14: return L"LZMA";
+    case 93: return L"Zstandard";
+    case 95: return L"XZ";
+    case 98: return L"PPMd";
+    default: return L"Method " + std::to_wstring(method);
+    }
 }
 
 std::wstring DetectFormat(const BYTE* data, size_t size) {
@@ -134,15 +177,50 @@ ArchiveInfo Inspect(IStream* stream, const std::wstring& path) {
                         if (centralSize == 0 || ReadAt(stream, centralOffset, directory.data(), centralSize)) {
                             size_t cursor = 0;
                             unsigned files = 0, folders = 0, encrypted = 0, parsed = 0;
+                            ULONGLONG compressedTotal = 0, uncompressedTotal = 0;
+                            bool zip64SizesPresent = false;
+                            std::set<unsigned> compressionMethods;
+                            std::map<std::wstring, unsigned> extensions;
+                            std::wstring listing;
                             while (cursor + 46 <= directory.size() && parsed < 100000) {
                                 const BYTE* entry = directory.data() + cursor;
                                 if (entry[0] != 0x50 || entry[1] != 0x4B || entry[2] != 0x01 || entry[3] != 0x02) break;
                                 auto field = [&](size_t at) -> unsigned { return entry[at] | (static_cast<unsigned>(entry[at + 1]) << 8); };
-                                unsigned flags = field(8), nameLength = field(28), extraLength = field(30), commentLength = field(32);
+                                auto field32 = [&](size_t at) -> ULONGLONG {
+                                    return static_cast<ULONGLONG>(entry[at]) |
+                                        (static_cast<ULONGLONG>(entry[at + 1]) << 8) |
+                                        (static_cast<ULONGLONG>(entry[at + 2]) << 16) |
+                                        (static_cast<ULONGLONG>(entry[at + 3]) << 24);
+                                };
+                                unsigned flags = field(8), method = field(10);
+                                unsigned nameLength = field(28), extraLength = field(30), commentLength = field(32);
                                 if (cursor + 46ULL + nameLength + extraLength + commentLength > directory.size()) break;
+                                const BYTE* nameBytes = entry + 46;
+                                std::wstring name = DecodeName(nameBytes, nameLength, (flags & (1u << 11)) != 0);
+                                bool isFolder = nameLength > 0 && (nameBytes[nameLength - 1] == '/' || nameBytes[nameLength - 1] == '\\');
                                 if (flags & 1) ++encrypted;
-                                bool isFolder = nameLength > 0 && (entry[46 + nameLength - 1] == '/' || entry[46 + nameLength - 1] == '\\');
-                                if (isFolder) ++folders; else ++files;
+                                if (isFolder) ++folders; else {
+                                    ++files;
+                                    size_t slash = name.find_last_of(L"/\\");
+                                    size_t dot = name.find_last_of(L'.');
+                                    std::wstring extension = (dot != std::wstring::npos &&
+                                        (slash == std::wstring::npos || dot > slash))
+                                        ? name.substr(dot) : L"[no extension]";
+                                    if (extension.size() > 16) extension = L"[other]";
+                                    ++extensions[extension];
+                                }
+                                const ULONGLONG compressedSize = field32(20);
+                                const ULONGLONG uncompressedSize = field32(24);
+                                if (compressedSize == 0xFFFFFFFFULL || uncompressedSize == 0xFFFFFFFFULL)
+                                    zip64SizesPresent = true;
+                                else {
+                                    compressedTotal += compressedSize;
+                                    uncompressedTotal += uncompressedSize;
+                                }
+                                compressionMethods.insert(method);
+                                if (parsed < 40) {
+                                    listing += (isFolder ? L"[Folder] " : L"[File]   ") + name + L"\r\n";
+                                }
                                 cursor += 46 + nameLength + extraLength + commentLength;
                                 ++parsed;
                             }
@@ -150,6 +228,34 @@ ArchiveInfo Inspect(IStream* stream, const std::wstring& path) {
                                 info.files = std::to_wstring(files);
                                 info.folders = std::to_wstring(folders);
                                 info.encryption = encrypted ? L"Yes (one or more entries)" : L"No encrypted entries detected";
+                                if (zip64SizesPresent) {
+                                    info.compressed = L"Unavailable (ZIP64 entry sizes)";
+                                    info.uncompressed = L"Unavailable (ZIP64 entry sizes)";
+                                    info.ratio = L"Unavailable (ZIP64 entry sizes)";
+                                } else {
+                                    info.compressed = FormatBytes(compressedTotal);
+                                    info.uncompressed = FormatBytes(uncompressedTotal);
+                                    if (uncompressedTotal == 0) info.ratio = L"Not meaningful (no uncompressed data)";
+                                    else if (compressedTotal == 0) info.ratio = L"Unavailable (zero compressed-size metadata)";
+                                    else {
+                                        wchar_t ratioText[64]{};
+                                        swprintf_s(ratioText, L"%.1f:1", static_cast<double>(uncompressedTotal) /
+                                            static_cast<double>(compressedTotal));
+                                        info.ratio = ratioText;
+                                    }
+                                }
+                                std::wstring methodList;
+                                for (unsigned method : compressionMethods) {
+                                    if (!methodList.empty()) methodList += L", ";
+                                    methodList += CompressionName(method);
+                                }
+                                info.methods = methodList.empty() ? L"None" : methodList;
+                                info.entryPreview = listing;
+                                for (const auto& item : extensions) {
+                                    if (!info.typeBreakdown.empty()) info.typeBreakdown += L", ";
+                                    info.typeBreakdown += item.first + L": " + std::to_wstring(item.second);
+                                }
+                                if (info.typeBreakdown.empty()) info.typeBreakdown = L"No files";
                             } else {
                                 info.encryption = L"Not determined (central directory is incomplete)";
                             }
@@ -157,6 +263,11 @@ ArchiveInfo Inspect(IStream* stream, const std::wstring& path) {
                     }
                 }
                 if (info.encryption == L"Not determined") info.encryption = L"Not determined (ZIP directory unavailable)";
+                const unsigned archiveCommentLength = u16(eocd + 20);
+                if (archiveCommentLength > 0 && eocd + 22ULL + archiveCommentLength <= tail.size()) {
+                    info.comment = DecodeName(tail.data() + eocd + 22, archiveCommentLength, true);
+                    if (info.comment.size() > 512) info.comment = info.comment.substr(0, 512) + L"...";
+                }
             }
         }
     }
@@ -276,8 +387,22 @@ public:
         if (label == L"GZIP") label = L"GZ";
         if (label == L"BZIP2") label = L"BZ2";
         if (label == L"Unknown archive") label = L"ARC";
-        DrawTextW(dc, label.c_str(), -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        SelectObject(dc, oldFont); DeleteObject(font); SelectObject(dc, old); DeleteDC(dc);
+        RECT labelRect{ 0, static_cast<LONG>(side * 0.24), static_cast<LONG>(side), static_cast<LONG>(side * 0.72) };
+        DrawTextW(dc, label.c_str(), -1, &labelRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(dc, oldFont);
+        DeleteObject(font);
+        std::wstring countLabel = info_.entries == L"Not available for this format"
+            ? L"ARCHIVE" : info_.entries + L" ITEMS";
+        HFONT smallFont = CreateFontW(static_cast<int>(std::max<UINT>(10, side / 14)), 0, 0, 0, FW_SEMIBOLD,
+            FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+        HGDIOBJ oldSmallFont = SelectObject(dc, smallFont);
+        RECT countRect{ 0, static_cast<LONG>(side * 0.67), static_cast<LONG>(side), static_cast<LONG>(side * 0.9) };
+        DrawTextW(dc, countLabel.c_str(), -1, &countRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(dc, oldSmallFont);
+        DeleteObject(smallFont);
+        SelectObject(dc, old);
+        DeleteDC(dc);
         *bitmap = image; *alpha = WTSAT_RGB;
         return S_OK;
     }
@@ -356,9 +481,17 @@ public:
                 L"\r\nEntries: " + info_.entries +
                 L"\r\nFiles: " + info_.files +
                 L"\r\nFolders: " + info_.folders +
+                L"\r\nCompressed data: " + info_.compressed +
+                L"\r\nUncompressed data: " + info_.uncompressed +
+                L"\r\nExpansion ratio: " + info_.ratio +
+                L"\r\nCompression methods: " + info_.methods +
                 L"\r\nEncrypted entries: " + info_.encryption +
                 L"\r\nMultipart: " + info_.multipart +
-                L"\r\n\r\nIntegrity: Not tested in Explorer\r\n\r\nOpen in Arca to browse contents, test integrity, or extract safely.";
+                L"\r\nFile types: " + info_.typeBreakdown +
+                L"\r\nArchive comment: " + info_.comment +
+                L"\r\n\r\nContents preview (first 40 entries; ZIP only):\r\n" +
+                (info_.entryPreview.empty() ? L"Not available for this format or directory." : info_.entryPreview) +
+                L"\r\nIntegrity: Not tested in Explorer\r\n\r\nOpen in Arca to browse all contents, test integrity, or extract safely.";
         }
         child_ = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", text.c_str(),
             WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
@@ -450,11 +583,15 @@ public:
         if (IsEqualPropertyKey(key, PKEY_Title) || IsEqualPropertyKey(key, PKEY_ItemTypeText)) {
             text = info_.recognized ? info_.format + L" archive" : L"Unrecognized archive";
         } else if (IsEqualPropertyKey(key, PKEY_Subject)) {
-            text = L"Entries: " + info_.entries + L"; Files: " + info_.files + L"; Folders: " + info_.folders;
+            text = L"Entries: " + info_.entries + L"; Files: " + info_.files + L"; Folders: " + info_.folders +
+                L"; Compressed: " + info_.compressed + L"; Uncompressed: " + info_.uncompressed +
+                L"; Ratio: " + info_.ratio;
         } else if (IsEqualPropertyKey(key, PKEY_Comment)) {
             text = L"Format: " + info_.format + L"; Size: " + info_.size +
+                L"; Compression: " + info_.methods +
                 L"; Encrypted entries: " + info_.encryption +
                 L"; Multipart: " + info_.multipart +
+                L"; Archive comment: " + info_.comment +
                 L"; Integrity: Not tested";
         } else {
             return S_OK;
