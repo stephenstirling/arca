@@ -195,7 +195,7 @@ public sealed class BatchExtractWindow : Window
             {
                 job.Bar.Value = Math.Min(100, p.BytesWritten * 100.0 / total);
                 job.Status.Text = $"{p.FilesExtracted:N0} files, {ArchiveService.FormatBytes(p.BytesWritten)}";
-                _taskbar.SetValue(p.BytesWritten, total);
+                if (!_cts.IsCancellationRequested) _taskbar.SetValue(p.BytesWritten, total);
             });
 
             var result = await Task.Run(() => ArchiveService.Extract(job.Path, destination, options, progress, token), token);
