@@ -1,0 +1,57 @@
+name: Nightly release
+
+# Each night, when main has changed since the newest release tag, tag the next patch version (v0.4.0 -> v0.4.1)
+# and run release.yml on it, so Integra offers the update. Merges in one day become one release.
+# Run it from the Actions tab to release now. A tag pushed with the workflow's own token doesn't start other
+# workflows, so release.yml is started explicitly (workflow_dispatch on the tag), which it treats like a tag push.
+on:
+  schedule:
+    - cron: '17 7 * * *'   # 07:17 UTC: 2:17 AM in New York
+  workflow_dispatch:
+
+permissions:
+  contents: write   # push the version tag
+  actions: write    # start release.yml
+
+concurrency:
+  group: nightly-release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Decide the next version
+        id: next
+        run: |
+          set -euo pipefail
+          git fetch --tags --force --quiet
+          last=$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1 || true)
+          if [ -z "$last" ]; then
+            echo "No vX.Y.Z tag yet; release the first version by hand."
+            exit 0
+          fi
+          if [ "$(git rev-list -n1 "$last")" = "$(git rev-parse HEAD)" ]; then
+            echo "main hasn't changed since $last; nothing to release."
+            exit 0
+          fi
+          IFS=. read -r major minor patch <<< "${last#v}"
+          next="v$major.$minor.$((patch + 1))"
+          echo "main has $(git rev-list --count "$last"..HEAD) new commits since $last; releasing $next."
+          echo "tag=$next" >> "$GITHUB_OUTPUT"
+
+      - name: Tag and start the release
+        if: steps.next.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.next.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git tag "$TAG" HEAD
+          git push origin "refs/tags/$TAG"
+          gh workflow run release.yml --ref "$TAG"
+          echo "Started release.yml for $TAG."
