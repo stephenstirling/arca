@@ -34,11 +34,13 @@ internal static class Associations
                 {
                     plan.AddRange(FileAssociations.ContextMenuPlan(exe));
                 }
+                SendToIntegration.Register(exe);
             }
             else
             {
                 changed = RemoveExplorerMenu();
                 if (SparsePackage.HasRegistrationMarker) SparsePackage.Unregister();
+                SendToIntegration.Unregister();
             }
             foreach (var entry in plan)
             {
@@ -89,6 +91,7 @@ internal static class Associations
             {
                 RemoveExplorerMenu();
                 SparsePackage.Unregister();
+                SendToIntegration.Unregister();
                 // The sparse package, not just registry verbs, changes Explorer's cached menu.
                 NotifyShell();
             }
@@ -104,6 +107,7 @@ internal static class Associations
         var hkcu = Registry.CurrentUser;
         RemoveExplorerMenu();
         SparsePackage.Unregister();
+        SendToIntegration.Unregister();
         hkcu.DeleteSubKeyTree(FileAssociations.ProgIdKey, throwOnMissingSubKey: false);
         hkcu.DeleteSubKeyTree(FileAssociations.ApplicationKey, throwOnMissingSubKey: false);
         hkcu.DeleteSubKeyTree(FileAssociations.CapabilitiesKey, throwOnMissingSubKey: false);
