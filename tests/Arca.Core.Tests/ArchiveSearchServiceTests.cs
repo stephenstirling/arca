@@ -1,4 +1,5 @@
 using Arca.Core;
+using Xunit;
 
 namespace Arca.Core.Tests;
 
