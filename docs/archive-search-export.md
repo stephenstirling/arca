@@ -27,7 +27,7 @@ Each entry contains a stable id for the same archive path and entry path, the ar
 
 ## Safety and indexing behavior
 
-- This is metadata-only. Arca lists the archive and does not extract or decompress entry contents to produce the export.
+- This is metadata-only. Arca does not extract entries or open individual entry payload streams to produce the export. Some streaming formats, such as TAR.GZ, require reading through the compressed archive stream to enumerate headers.
 - Directories, entries already marked unsafe by Arca, rooted paths, traversal segments, alternate-stream-like names, and malformed paths are omitted.
 - Negative sizes are normalized to zero.
 - The document cap prevents an archive with an extreme number of entries from producing an unbounded response.
