@@ -211,7 +211,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Spacing="4" VerticalAlignment="Center">
                     <TextBlock x:Name="BusyText" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <ProgressBar IsIndeterminate="True" />
+                    <ProgressBar x:Name="BusyProgressBar" IsIndeterminate="True" />
                 </StackPanel>
                 <Button Grid.Column="1" Content="Cancel" Click="Cancel_Click" />
             </Grid>

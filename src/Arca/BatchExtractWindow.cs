@@ -20,6 +20,7 @@ public sealed class BatchExtractWindow : Window
     private readonly bool _here;
     private readonly List<Job> _jobs;
     private readonly CancellationTokenSource _cts = new();
+    private readonly TaskbarProgress _taskbar;
     private readonly Grid _root = new();
     private readonly TextBlock _heading = new() { FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
     private readonly Button _cancel = new() { Content = "Cancel" };
@@ -38,6 +39,7 @@ public sealed class BatchExtractWindow : Window
     {
         _here = here;
         _jobs = Distinct(paths);
+        _taskbar = new TaskbarProgress(WindowNative.GetWindowHandle(this));
         Title = "Arca";
         try { AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Arca.ico")); }
         catch (Exception ex) when (ex is not OutOfMemoryException) { }
@@ -72,11 +74,15 @@ public sealed class BatchExtractWindow : Window
         buttons.Children.Add(_close);
         Grid.SetRow(buttons, 2);
         _root.Children.Add(buttons);
-        _cancel.Click += (_, _) => _cts.Cancel();
+        _cancel.Click += (_, _) => Cancel();
         _close.Click += (_, _) => Close();
 
         Content = _root;
-        Closed += (_, _) => _cts.Cancel();
+        Closed += (_, _) =>
+        {
+            _cts.Cancel();
+            _taskbar.Dispose();
+        };
         Resize(600, Math.Min(640, 190 + 96 * _jobs.Count));
         _root.Loaded += async (_, _) =>
         {
@@ -127,6 +133,21 @@ public sealed class BatchExtractWindow : Window
             : $"{done} extracted, {failed} with problems";
         _cancel.Visibility = Visibility.Collapsed;
         _close.Visibility = Visibility.Visible;
+        _taskbar.Clear();
+        if (_cts.IsCancellationRequested)
+            OperationNotifications.Show("Batch extraction cancelled", $"{done} completed, {failed} with problems.");
+        else if (failed > 0)
+            OperationNotifications.Show("Batch extraction finished with problems", $"{done} extracted, {failed} skipped or failed.");
+        else
+            OperationNotifications.Show("Batch extraction complete", $"{done} archive(s) extracted successfully.");
+    }
+
+    private void Cancel()
+    {
+        if (_cts.IsCancellationRequested) return;
+        _heading.Text = "Cancelling…";
+        _taskbar.SetPaused();
+        _cts.Cancel();
     }
 
     private async Task<bool> ExtractAsync(Job job)
@@ -174,6 +195,7 @@ public sealed class BatchExtractWindow : Window
             {
                 job.Bar.Value = Math.Min(100, p.BytesWritten * 100.0 / total);
                 job.Status.Text = $"{p.FilesExtracted:N0} files, {ArchiveService.FormatBytes(p.BytesWritten)}";
+                if (!_cts.IsCancellationRequested) _taskbar.SetValue(p.BytesWritten, total);
             });
 
             var result = await Task.Run(() => ArchiveService.Extract(job.Path, destination, options, progress, token), token);
