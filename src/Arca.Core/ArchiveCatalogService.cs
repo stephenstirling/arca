@@ -275,7 +275,7 @@ public sealed class ArchiveCatalogService
                 {
                     if (ArchiveFormats.CanRead(FormatDetector.DetectFile(path))) continue;
                 }
-                catch (Exception ex) when (IsRecoverable(ex)) { }
+                catch (Exception ex) when (IsRecoverable(ex)) { continue; }
             }
 
             await using (var deleteDocuments = connection.CreateCommand())
@@ -350,7 +350,7 @@ public sealed class ArchiveCatalogService
         return path.StartsWith(prefix, PathComparison) || string.Equals(path, root, PathComparison);
     }
     private static bool IsRecoverable(Exception ex) => ex is IOException or UnauthorizedAccessException or NotSupportedException
-        or InvalidDataException or ArgumentException or System.Security.SecurityException or SqliteException;
+        or InvalidDataException or ArgumentException or System.Security.SecurityException or PasswordRequiredException or SqliteException;
     private static StringComparison PathComparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     private static StringComparer PathComparer => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
