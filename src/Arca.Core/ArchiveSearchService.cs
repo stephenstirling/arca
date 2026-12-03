@@ -57,7 +57,8 @@ public static class ArchiveSearchService
     private static string NormalizeEntryPath(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return string.Empty;
-        var normalized = path.Replace('\\', '/').TrimStart('/');
+        var normalized = path.Replace('\\', '/');
+        if (normalized.StartsWith('/') || normalized.Contains(':') || normalized.Contains('\\0')) return string.Empty;
         if (normalized.Split('/').Any(part => part is "" or "." or "..")) return string.Empty;
         return normalized;
     }
