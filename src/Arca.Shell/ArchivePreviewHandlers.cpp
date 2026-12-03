@@ -78,7 +78,7 @@ std::wstring DecodeName(const BYTE* data, size_t size, bool utf8) {
             static_cast<int>(size), nullptr, 0);
     }
     if (needed <= 0) return L"[filename unavailable]";
-    std::wstring value(static_cast<size_t>(needed), L'\\0');
+    std::wstring value(static_cast<size_t>(needed), L'\0');
     MultiByteToWideChar(codePage, flags, reinterpret_cast<LPCCH>(data),
         static_cast<int>(size), value.data(), needed);
     for (auto& ch : value) if (ch < 32 || ch == 127) ch = L' ';
@@ -178,6 +178,7 @@ ArchiveInfo Inspect(IStream* stream, const std::wstring& path) {
                             size_t cursor = 0;
                             unsigned files = 0, folders = 0, encrypted = 0, parsed = 0;
                             ULONGLONG compressedTotal = 0, uncompressedTotal = 0;
+                            bool zip64SizesPresent = false;
                             std::set<unsigned> compressionMethods;
                             std::map<std::wstring, unsigned> extensions;
                             std::wstring listing;
@@ -208,8 +209,14 @@ ArchiveInfo Inspect(IStream* stream, const std::wstring& path) {
                                     if (extension.size() > 16) extension = L"[other]";
                                     ++extensions[extension];
                                 }
-                                compressedTotal += field32(20);
-                                uncompressedTotal += field32(24);
+                                const ULONGLONG compressedSize = field32(20);
+                                const ULONGLONG uncompressedSize = field32(24);
+                                if (compressedSize == 0xFFFFFFFFULL || uncompressedSize == 0xFFFFFFFFULL)
+                                    zip64SizesPresent = true;
+                                else {
+                                    compressedTotal += compressedSize;
+                                    uncompressedTotal += uncompressedSize;
+                                }
                                 compressionMethods.insert(method);
                                 if (parsed < 40) {
                                     listing += (isFolder ? L"[Folder] " : L"[File]   ") + name + L"\r\n";
@@ -221,15 +228,21 @@ ArchiveInfo Inspect(IStream* stream, const std::wstring& path) {
                                 info.files = std::to_wstring(files);
                                 info.folders = std::to_wstring(folders);
                                 info.encryption = encrypted ? L"Yes (one or more entries)" : L"No encrypted entries detected";
-                                info.compressed = FormatBytes(compressedTotal);
-                                info.uncompressed = FormatBytes(uncompressedTotal);
-                                if (uncompressedTotal == 0) info.ratio = L"Not meaningful (no uncompressed data)";
-                                else if (compressedTotal == 0) info.ratio = L"Unavailable (zero compressed-size metadata)";
-                                else {
-                                    wchar_t ratioText[64]{};
-                                    swprintf_s(ratioText, L"%.1f:1", static_cast<double>(uncompressedTotal) /
-                                        static_cast<double>(compressedTotal));
-                                    info.ratio = ratioText;
+                                if (zip64SizesPresent) {
+                                    info.compressed = L"Unavailable (ZIP64 entry sizes)";
+                                    info.uncompressed = L"Unavailable (ZIP64 entry sizes)";
+                                    info.ratio = L"Unavailable (ZIP64 entry sizes)";
+                                } else {
+                                    info.compressed = FormatBytes(compressedTotal);
+                                    info.uncompressed = FormatBytes(uncompressedTotal);
+                                    if (uncompressedTotal == 0) info.ratio = L"Not meaningful (no uncompressed data)";
+                                    else if (compressedTotal == 0) info.ratio = L"Unavailable (zero compressed-size metadata)";
+                                    else {
+                                        wchar_t ratioText[64]{};
+                                        swprintf_s(ratioText, L"%.1f:1", static_cast<double>(uncompressedTotal) /
+                                            static_cast<double>(compressedTotal));
+                                        info.ratio = ratioText;
+                                    }
                                 }
                                 std::wstring methodList;
                                 for (unsigned method : compressionMethods) {
