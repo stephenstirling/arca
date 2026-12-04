@@ -68,7 +68,18 @@ jobs:
           }
           $pfx = Join-Path $env:RUNNER_TEMP 'arca-signing.pfx'
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64.Trim()))
-          ./tools/Build-Release.ps1 -Version $env:VERSION -OutDir (Join-Path $env:RUNNER_TEMP 'release') -PfxPath $pfx
+          # signtool verify (Build-IdentityPackage.ps1) needs the chain to end in a trusted root, and the
+          # release certificate is its own root: trust its public half on this throwaway runner for the build.
+          $signing = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList $pfx, $env:ARCA_PFX_PASSWORD
+          $cer = Join-Path $env:RUNNER_TEMP 'arca-signing-trust.cer'
+          [IO.File]::WriteAllBytes($cer, $signing.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
+          $trusted = Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\Root
+          try {
+            ./tools/Build-Release.ps1 -Version $env:VERSION -OutDir (Join-Path $env:RUNNER_TEMP 'release') -PfxPath $pfx
+          } finally {
+            Remove-Item "Cert:\LocalMachine\Root\$($trusted.Thumbprint)" -ErrorAction SilentlyContinue
+            Remove-Item $cer -Force -ErrorAction SilentlyContinue
+          }
 
       - name: Remove the signing key from the runner
         if: always()
