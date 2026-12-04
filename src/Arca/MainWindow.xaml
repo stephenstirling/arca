@@ -112,6 +112,7 @@
                 <ToggleMenuFlyoutItem x:Name="ExplorerMenuItem" Text="Show Arca in File Explorer's right-click menu" Click="ExplorerMenu_Click" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem Text="Make Arca the default for archives…" Click="DefaultApps_Click" />
+                <MenuFlyoutItem Text="Search inside archives…" Click="SearchInsideArchives_Click" />
             </MenuBarItem>
             <MenuBarItem Title="Help">
                 <MenuFlyoutItem Text="About Arca" Click="About_Click" />

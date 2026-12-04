@@ -16,6 +16,12 @@ public sealed class ArcaSettings
 
     /// <summary>Show Arca's entries in File Explorer's right-click menu.</summary>
     public bool ExplorerMenu { get; set; } = true;
+
+    /// <summary>Folders whose archives are indexed for Porta's "Search inside archives" (Options › Search inside archives).</summary>
+    public List<string> IndexedFolders { get; set; } = [];
+
+    /// <summary>When the index last finished updating, so Arca refreshes it in the background at most every few hours.</summary>
+    public DateTime? LastIndexedUtc { get; set; }
 }
 
 public static class SettingsStore

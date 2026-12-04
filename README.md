@@ -35,7 +35,7 @@ selected item's name to Porta's local search interface when Porta is installed. 
 apps, games, Windows tools, recent files, Ocula people index and configured web/Wikipedia results. The search hand-off
 uses a per-user URI registration; Arca does not need to know where Porta is installed.
 
-Arca can also build a local, incremental SQLite catalog of archive contents for external search providers. Run `Arca.exe --index-archives <catalog.db> <directory> [directory...]` to scan roots, update changed archives, and remove stale entries. The catalog API is documented in [Incremental archive catalog](docs/incremental-archive-catalog.md).
+Arca can also build a local, incremental SQLite catalog of archive contents for external search providers. Run `Arca.exe --index-archives <catalog.db> <directory> [directory...]` to scan roots, update changed archives, and remove stale entries. The catalog API is documented in [Incremental archive catalog](docs/incremental-archive-catalog.md). Without a command line: **Options › Search inside archives…** chooses the folders and has **Update now**; Arca then keeps `%LOCALAPPDATA%\Arca\catalog.db` (where Porta's search looks) up to date when it starts, at most every 6 hours.
 
 ## Roadmap (from the WinRAR / 7-Zip gap list)
 
