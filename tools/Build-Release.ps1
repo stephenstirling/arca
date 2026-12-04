@@ -26,6 +26,8 @@ $OutDir = (Resolve-Path $OutDir).Path
 $stage = Join-Path $OutDir $name
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 
+& (Join-Path $PSScriptRoot 'Get-7ZipSfx.ps1')
+
 Write-Host "== Publishing $name"
 dotnet publish (Join-Path $repo 'src/Arca') -c Release -r win-x64 --self-contained true `
     -p:Version=$Version -p:IncludeSourceRevisionInInformationalVersion=false -o $stage
@@ -51,6 +53,9 @@ $sevenZip = Join-Path $stage '7-Zip\7za.exe'
 if (-not (Test-Path $sevenZip)) { throw '7-Zip\7za.exe was not published.' }
 if (-not (Test-Path (Join-Path $stage '7-Zip\License.txt'))) { throw "7-Zip's License.txt was not published, and its licence requires it." }
 $ours += Get-Item $sevenZip
+# 7z.sfx stays unsigned: it becomes the start of every self-extracting archive, and the archive appended after a
+# signature would break it.
+if (-not (Test-Path (Join-Path $stage '7-Zip\7z.sfx'))) { throw '7-Zip\7z.sfx was not published.' }
 
 $cerPath = $null
 if ($PfxPath) {
