@@ -58,6 +58,7 @@ public sealed partial class MainWindow : Window
         SmartFolderItem.IsChecked = _settings.SmartFolder;
         KeepMarkItem.IsChecked = _settings.KeepInternetMark;
         ExplorerMenuItem.IsChecked = _settings.ExplorerMenu;
+        ArchiveIndexer.RefreshInBackgroundIfDue(_settings);
         UpdateHeaders();
         ShowArchive(null);
 
@@ -1251,6 +1252,134 @@ public sealed partial class MainWindow : Window
         // Register first, so the page lists Arca even if the background registration at start-up has not finished.
         await Task.Run(Associations.Register);
         await Windows.System.Launcher.LaunchUriAsync(Associations.DefaultAppsPage);
+    }
+
+    /// <summary>
+    /// Options › Search inside archives: the folders whose archives Arca lists for Porta's search, and Update now. The
+    /// update runs in the main window, with progress and Cancel, after the dialog closes.
+    /// </summary>
+    private async void SearchInsideArchives_Click(object sender, RoutedEventArgs e)
+    {
+        var folderList = new StackPanel { Spacing = 4 };
+
+        void ShowFolders()
+        {
+            folderList.Children.Clear();
+            if (_settings.IndexedFolders.Count == 0)
+                folderList.Children.Add(new TextBlock { Text = "No folders yet.", Opacity = 0.75 });
+            foreach (var folder in _settings.IndexedFolders.ToList())
+            {
+                var row = new Grid { ColumnSpacing = 8 };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.Children.Add(new TextBlock { Text = folder, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+                var remove = new Button { Content = "Remove" };
+                remove.Click += (_, _) =>
+                {
+                    _settings.IndexedFolders.Remove(folder);
+                    SettingsStore.Save(_settings);
+                    ShowFolders();
+                };
+                Grid.SetColumn(remove, 1);
+                row.Children.Add(remove);
+                ToolTipService.SetToolTip(row, folder);
+                folderList.Children.Add(row);
+            }
+        }
+
+        var add = new Button { Content = "Add folder…" };
+        add.Click += async (_, _) =>
+        {
+            var picker = new FolderPicker();
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            picker.FileTypeFilter.Add("*");
+            var picked = await picker.PickSingleFolderAsync();
+            if (picked is null || _settings.IndexedFolders.Contains(picked.Path, StringComparer.OrdinalIgnoreCase)) return;
+            _settings.IndexedFolders.Add(picked.Path);
+            SettingsStore.Save(_settings);
+            ShowFolders();
+        };
+
+        ShowFolders();
+        var panel = new StackPanel { Spacing = 12, MinWidth = 420 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Arca can keep a list of the files inside the archives in these folders (and their subfolders), so Porta's "
+                 + "search finds them. Nothing is extracted, and the list stays on this PC. Arca brings it up to date when it "
+                 + "starts, at most every 6 hours.",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        panel.Children.Add(folderList);
+        panel.Children.Add(add);
+        if (_settings.LastIndexedUtc is { } last)
+            panel.Children.Add(new TextBlock { Text = $"Last updated {last.ToLocalTime():g}.", Opacity = 0.75 });
+
+        var dialog = new ContentDialog
+        {
+            Title = "Search inside archives",
+            Content = new ScrollViewer { Content = panel },
+            PrimaryButtonText = "Update now",
+            CloseButtonText = "Close",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = Root.XamlRoot,
+            RequestedTheme = Root.ActualTheme,
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        await UpdateArchiveIndexAsync();
+    }
+
+    private async Task UpdateArchiveIndexAsync()
+    {
+        if (_busy) return;
+        if (_settings.IndexedFolders.Count == 0)
+        {
+            ShowMessage(InfoBarSeverity.Informational, "No folders to index", "Add a folder in Options › Search inside archives first.");
+            return;
+        }
+        HideMessage();
+        SetBusy("Updating the archive list for Porta…");
+        var token = NewToken();
+        var folders = _settings.IndexedFolders.ToList();
+        var progress = new Progress<ArchiveCatalogProgress>(p =>
+            BusyText.Text = $"Indexing: {p.ArchivesDiscovered:N0} archives   {p.CurrentArchive}");
+        try
+        {
+            var result = await Task.Run(() => ArchiveIndexer.TryUpdate(folders, progress, token), token);
+            if (result is null)
+            {
+                ShowMessage(InfoBarSeverity.Informational, "Not updated",
+                    folders.Any(Directory.Exists)
+                        ? "Another Arca window is already updating the list. It finishes on its own."
+                        : "None of the chosen folders can be reached right now (an unplugged drive?).");
+                return;
+            }
+            _settings.LastIndexedUtc = DateTime.UtcNow;
+            SettingsStore.Save(_settings);
+            var summary = $"{result.ArchivesDiscovered:N0} {Plural(result.ArchivesDiscovered, "archive")}: {result.ArchivesIndexed:N0} read, "
+                        + $"{result.ArchivesSkipped:N0} unchanged, {result.ArchivesRemoved:N0} removed.";
+            if (result.Errors.Count > 0)
+            {
+                var examples = string.Join("\n", result.Errors.Take(3).Select(x => $"• {Path.GetFileName(x.ArchivePath)}: {x.Message}"));
+                ShowMessage(InfoBarSeverity.Warning, $"{result.Errors.Count:N0} {Plural(result.Errors.Count, "archive")} couldn't be read",
+                    summary + "\n" + examples);
+            }
+            else
+            {
+                ShowMessage(InfoBarSeverity.Success, "Archive list updated", summary);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            ShowMessage(InfoBarSeverity.Informational, "Update cancelled", "Archives read so far are in the list.");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ShowMessage(InfoBarSeverity.Error, "Couldn't update the archive list", ex.Message);
+        }
+        finally
+        {
+            SetBusy(null);
+        }
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e)
