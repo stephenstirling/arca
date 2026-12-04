@@ -54,6 +54,35 @@ public class FileAssociationsTests
         Assert.All(FileAssociations.ContextMenuKeys, key => Assert.StartsWith(@"Software\", key));
     }
     [Fact]
+    public void Drop_handler_is_a_per_user_apartment_server_on_the_types_arca_can_change()
+    {
+        const string dll = @"C:\Users\me\AppData\Local\Integra\Apps\arca\0.5.0\ArcaShell.dll";
+        var plan = FileAssociations.DropHandlerPlan(dll);
+        var server = @"Software\Classes\CLSID\" + FileAssociations.DropHandlerClsid + @"\InprocServer32";
+
+        Assert.Contains(new RegistryEntry(server, "", dll), plan);
+        Assert.Contains(new RegistryEntry(server, "ThreadingModel", "Apartment"), plan);
+        Assert.Contains(new RegistryEntry(FileAssociations.ProgIdKey + @"\shellex\DropHandler", "", FileAssociations.DropHandlerClsid), plan);
+        foreach (var ext in new[] { ".zip", ".7z", ".tar" })
+            Assert.Contains(new RegistryEntry($@"Software\Classes\SystemFileAssociations\{ext}\shellex\DropHandler", "", FileAssociations.DropHandlerClsid), plan);
+        Assert.DoesNotContain(plan, e => e.Key.Contains(@"\.rar\", StringComparison.OrdinalIgnoreCase));
+        Assert.All(plan, e => Assert.StartsWith(@"Software\", e.Key));
+    }
+
+    [Fact]
+    public void Drop_handler_goes_with_the_explorer_menu_but_survives_the_switch_to_the_modern_menu()
+    {
+        Assert.All(FileAssociations.DropHandlerKeys, key => Assert.Contains(key, FileAssociations.ContextMenuKeys));
+        Assert.All(FileAssociations.DropHandlerKeys, key => Assert.DoesNotContain(key, FileAssociations.LegacyContextMenuKeys));
+    }
+
+    [Fact]
+    public void Drop_types_are_ones_arca_registers()
+    {
+        Assert.All(FileAssociations.DropExtensions, ext => Assert.Contains(ext, FileAssociations.Extensions));
+    }
+
+    [Fact]
     public void Extensions_are_lower_case_and_dotted()
     {
         Assert.All(FileAssociations.Extensions, ext =>

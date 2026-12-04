@@ -75,6 +75,22 @@ public sealed partial class MainWindow : Window
 
     /// <summary>Reads the archive's contents and shows them. Nothing is extracted.</summary>
     /// <param name="password">Already known (just used to create the archive): opens without asking.</param>
+    /// <summary>
+    /// Files dropped onto an archive in File Explorer: opens it and adds them at its top level, with the same password,
+    /// replace and progress handling as adding from inside Arca.
+    /// </summary>
+    public async Task AddDroppedAsync(string archive, IReadOnlyList<string> paths)
+    {
+        await LoadAsync(archive);
+        if (_listing is null) return;
+        if (paths.Count == 0)
+        {
+            ShowMessage(InfoBarSeverity.Informational, "Nothing to add", "The dropped files couldn't be found any more.");
+            return;
+        }
+        await AddToArchiveAsync(paths);
+    }
+
     public async Task LoadAsync(string path, string? password = null)
     {
         if (_busy) return;

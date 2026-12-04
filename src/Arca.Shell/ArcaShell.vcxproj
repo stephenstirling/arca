@@ -10,7 +10,7 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration"><ConfigurationType>DynamicLibrary</ConfigurationType><UseDebugLibraries>false</UseDebugLibraries><PlatformToolset>v143</PlatformToolset><WholeProgramOptimization>true</WholeProgramOptimization><CharacterSet>Unicode</CharacterSet></PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <ItemDefinitionGroup><ClCompile><WarningLevel>Level4</WarningLevel><SDLCheck>true</SDLCheck><PreprocessorDefinitions>WIN32;_WINDOWS;_USRDLL;ARCA_SHELL_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions><LanguageStandard>stdcpp17</LanguageStandard><ConformanceMode>true</ConformanceMode></ClCompile><Link><SubSystem>Windows</SubSystem><ModuleDefinitionFile>ArcaShell.def</ModuleDefinitionFile><AdditionalDependencies>Ole32.lib;Shell32.lib;Shlwapi.lib;Propsys.lib;Advapi32.lib;Uuid.lib;%(AdditionalDependencies)</AdditionalDependencies></Link></ItemDefinitionGroup>
-  <ItemGroup><ClCompile Include="ArcaShell.cpp" /><ClCompile Include="ArchivePreviewHandlers.cpp" /></ItemGroup>
+  <ItemGroup><ClCompile Include="ArcaShell.cpp" /><ClCompile Include="ArchivePreviewHandlers.cpp" /><ClCompile Include="ArchiveDropHandler.cpp" /></ItemGroup>
   <ItemGroup><None Include="ArcaShell.def" /></ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

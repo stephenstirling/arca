@@ -14,6 +14,9 @@ extern "C" long ArcaPreviewObjectCount();
 extern "C" HRESULT ArcaCreateThumbnailFactory(REFIID iid, void** out);
 extern "C" HRESULT ArcaCreatePreviewFactory(REFIID iid, void** out);
 extern "C" HRESULT ArcaCreatePropertyFactory(REFIID iid, void** out);
+extern "C" long ArcaDropObjectCount();
+extern "C" bool ArcaIsDropHandler(REFCLSID clsid);
+extern "C" HRESULT ArcaCreateDropFactory(REFIID iid, void** out);
 
 namespace {
 enum class CommandKind { Root, ExtractHere, ExtractTo, Open, Create, CreateZip, CreateSevenZip, PortaSearch };
@@ -381,13 +384,14 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
 // export the COM-required names as linker aliases to avoid redeclaration
 // conflicts while preserving the standard in-proc server entry points.
 extern "C" HRESULT WINAPI ArcaDllCanUnloadNow() {
-    return g_objects.load() == 0 && g_locks.load() == 0 && ArcaPreviewObjectCount() == 0 ? S_OK : S_FALSE;
+    return g_objects.load() == 0 && g_locks.load() == 0 && ArcaPreviewObjectCount() == 0 && ArcaDropObjectCount() == 0 ? S_OK : S_FALSE;
 }
 
 extern "C" HRESULT WINAPI ArcaDllGetClassObject(REFCLSID clsid, REFIID iid, void** out) {
     if (IsEqualCLSID(clsid, ThumbnailId)) return ArcaCreateThumbnailFactory(iid, out);
     if (IsEqualCLSID(clsid, PreviewId)) return ArcaCreatePreviewFactory(iid, out);
     if (IsEqualCLSID(clsid, PropertyId)) return ArcaCreatePropertyFactory(iid, out);
+    if (ArcaIsDropHandler(clsid)) return ArcaCreateDropFactory(iid, out);
     CommandKind kind;
     if (!KindForId(clsid, &kind)) return CLASS_E_CLASSNOTAVAILABLE;
     auto factory = new (std::nothrow) ClassFactory(kind);

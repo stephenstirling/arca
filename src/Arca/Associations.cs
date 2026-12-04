@@ -35,6 +35,9 @@ internal static class Associations
                     plan.AddRange(FileAssociations.ContextMenuPlan(exe));
                 }
                 SendToIntegration.Register(exe);
+                // Drop files onto an archive in Explorer to add them (ArcaShell.dll ships beside Arca.exe).
+                var shellDll = Path.Combine(Path.GetDirectoryName(exe)!, "ArcaShell.dll");
+                if (File.Exists(shellDll)) plan.AddRange(FileAssociations.DropHandlerPlan(shellDll));
             }
             else
             {
