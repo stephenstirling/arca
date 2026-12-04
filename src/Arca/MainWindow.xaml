@@ -114,6 +114,7 @@
                 <MenuFlyoutItem Text="Make Arca the default for archives…" Click="DefaultApps_Click" />
             </MenuBarItem>
             <MenuBarItem Title="Help">
+                <MenuFlyoutItem Text="Updates…" Click="Updates_Click" />
                 <MenuFlyoutItem Text="About Arca" Click="About_Click" />
             </MenuBarItem>
         </MenuBar>

@@ -1184,6 +1184,7 @@ public sealed partial class MainWindow : Window
             Text = "A free archive manager for Windows 11, part of the suite Integra installs and updates. No account, no telemetry.",
             TextWrapping = TextWrapping.Wrap,
         });
+        panel.Children.Add(new TextBlock { Text = Integra.UpdatesNote, TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(new HyperlinkButton { Content = "Project page on GitHub", NavigateUri = new Uri("https://github.com/stephenstirling/arca"), Padding = new Thickness(0) });
         panel.Children.Add(new HyperlinkButton { Content = "Buy me a coffee", NavigateUri = new Uri("https://buymeacoffee.com/stephenstirling"), Padding = new Thickness(0) });
 
@@ -1196,6 +1197,22 @@ public sealed partial class MainWindow : Window
             RequestedTheme = Root.ActualTheme,
         };
         await dialog.ShowAsync();
+    }
+
+    /// <summary>Help › Updates: who keeps Arca up to date, with a button that opens Integra when it's installed.</summary>
+    private async void Updates_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = "Updates",
+            Content = new TextBlock { Text = Integra.UpdatesNote, TextWrapping = TextWrapping.Wrap },
+            CloseButtonText = "Close",
+            PrimaryButtonText = Integra.ExePath() is null ? "" : "Open Integra",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = Root.XamlRoot,
+            RequestedTheme = Root.ActualTheme,
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary) Integra.Open();
     }
 
     private async void DefaultApps_Click(object sender, RoutedEventArgs e)
