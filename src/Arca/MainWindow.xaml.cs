@@ -425,6 +425,16 @@ public sealed partial class MainWindow : Window
         var volumeSizeBox = new TextBox { Header = "Split into volumes (MB)", PlaceholderText = "Leave blank for one file", Width = 190, IsEnabled = false };
         var volumeHint = new TextBlock { Text = "Available for 7Z. Parts are saved as .001, .002, and so on.", TextWrapping = TextWrapping.Wrap, Opacity = 0.75 };
         var rarSolidBox = new CheckBox { Content = "Solid RAR archive", IsChecked = true, IsEnabled = false };
+        bool sfxAvailable = File.Exists(SelfExtractor.DefaultModulePath);
+        var sfxBox = new CheckBox { Content = "Self-extracting (.exe)", IsEnabled = false };
+        var sfxHint = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.4,
+            Text = sfxAvailable
+                ? "Available for 7Z. Makes a program that unpacks itself, for people without an archive app. Some email services block .exe files, and Windows may warn before running one from someone else."
+                : "This copy of Arca is missing 7-Zip's extractor (7-Zip\\7z.sfx), so it can't make self-extracting archives.",
+        };
         var rarRecoveryBox = new TextBox { Header = "RAR recovery record (%)", Text = "5", Width = 190, IsEnabled = false };
         var passwordBox = new PasswordBox { Header = "Password (optional)", MinWidth = 200 };
         var repeatBox = new PasswordBox { Header = "Type it again", MinWidth = 200 };
@@ -433,17 +443,25 @@ public sealed partial class MainWindow : Window
         var changeButton = new Button { Content = "Change…" };
         var problem = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
 
-        formatBox.SelectionChanged += (_, _) =>
+        string TargetExtension(CreateFormat format) => sfxBox.IsChecked == true ? ".exe" : ArchiveWriter.Extension(format);
+
+        void UpdateFormatOptions()
         {
             var format = CreateFormats[Math.Max(0, formatBox.SelectedIndex)];
-            nameBox.Text = StripArchiveExtension(nameBox.Text.Trim()) + ArchiveWriter.Extension(format);
+            sfxBox.IsEnabled = sfxAvailable && format == CreateFormat.SevenZip;
+            if (!sfxBox.IsEnabled) sfxBox.IsChecked = false;
+            sfxHint.Opacity = sfxBox.IsEnabled ? 0.75 : 0.4;
+            nameBox.Text = StripArchiveExtension(nameBox.Text.Trim()) + TargetExtension(format);
             levelBox.IsEnabled = format != CreateFormat.Tar;   // plain TAR isn't compressed
-            volumeSizeBox.IsEnabled = format == CreateFormat.SevenZip;
+            volumeSizeBox.IsEnabled = format == CreateFormat.SevenZip && sfxBox.IsChecked != true;   // an .exe is one file
             if (!volumeSizeBox.IsEnabled) volumeSizeBox.Text = "";
             volumeHint.Opacity = volumeSizeBox.IsEnabled ? 0.75 : 0.4;
 
             UpdatePasswordHint();
-        };
+        }
+        formatBox.SelectionChanged += (_, _) => UpdateFormatOptions();
+        sfxBox.Checked += (_, _) => UpdateFormatOptions();
+        sfxBox.Unchecked += (_, _) => UpdateFormatOptions();
         passwordBox.PasswordChanged += (_, _) => UpdatePasswordHint();
 
         void UpdatePasswordHint()
@@ -488,6 +506,8 @@ public sealed partial class MainWindow : Window
         panel.Children.Add(summary);
         panel.Children.Add(nameBox);
         panel.Children.Add(options);
+        panel.Children.Add(sfxBox);
+        panel.Children.Add(sfxHint);
         panel.Children.Add(volumeSizeBox);
         panel.Children.Add(volumeHint);
         panel.Children.Add(rarSolidBox);
@@ -534,8 +554,8 @@ public sealed partial class MainWindow : Window
                 args.Cancel = true;
                 return;
             }
-            if (!name.EndsWith(ArchiveWriter.Extension(format), StringComparison.OrdinalIgnoreCase))
-                name = StripArchiveExtension(name) + ArchiveWriter.Extension(format);
+            if (!name.EndsWith(TargetExtension(format), StringComparison.OrdinalIgnoreCase))
+                name = StripArchiveExtension(name) + TargetExtension(format);
             var candidate = Path.Combine(saveIn, name);
             var volumeText = volumeSizeBox.Text.Trim();
             if (volumeText.Length > 0 &&
@@ -568,6 +588,7 @@ public sealed partial class MainWindow : Window
                 ? checked(volumeMb * 1024L * 1024L) : 0,
             RarSolid = rarSolidBox.IsChecked == true,
             RarRecoveryRecordPercent = int.TryParse(rarRecoveryBox.Text, out var recoveryPercent) ? recoveryPercent : 5,
+            SelfExtracting = sfxBox.IsChecked == true,
         };
         var archiveName = Path.GetFileName(target);
 
@@ -596,6 +617,20 @@ public sealed partial class MainWindow : Window
         finally
         {
             SetBusy(null);
+        }
+
+        if (createOptions.SelfExtracting)
+        {
+            // An .exe is a program, not something Arca opens, so show where it is instead of opening it.
+            long exeSize = 0;
+            try { exeSize = new FileInfo(result.ArchivePath).Length; } catch (IOException) { }
+            var packed = $"{result.FilesAdded:N0} {Plural(result.FilesAdded, "file")} ({ArchiveService.FormatBytes(result.BytesAdded)}) packed into {ArchiveService.FormatBytes(exeSize)}. Running it asks where to unpack them.";
+            if (result.Skipped.Count > 0)
+                packed += $"\n{result.Skipped.Count:N0} {Plural(result.Skipped.Count, "item")} left out, e.g. {result.Skipped[0].Path}: {result.Skipped[0].Reason}";
+            ShowMessage(result.Skipped.Count > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success, "Created " + archiveName, packed,
+                OpenFolderButton(Path.GetDirectoryName(result.ArchivePath)!));
+            OperationNotifications.Show("Self-extracting archive created", archiveName);
+            return;
         }
 
         await LoadAsync(result.ArchivePath, createOptions.Password);
@@ -631,7 +666,7 @@ public sealed partial class MainWindow : Window
 
     private static string StripArchiveExtension(string name)
     {
-        foreach (var ext in new[] { ".tar.gz", ".tar.bz2", ".tgz", ".tar", ".zipx", ".zip", ".7z" })
+        foreach (var ext in new[] { ".tar.gz", ".tar.bz2", ".tgz", ".tar", ".zipx", ".zip", ".7z", ".exe" })
             if (name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) return name[..^ext.Length];
         return name;
     }
