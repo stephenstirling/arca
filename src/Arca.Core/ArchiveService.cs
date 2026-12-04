@@ -17,6 +17,8 @@ public static class ArchiveService
     {
         limits ??= SafetyLimits.Default;
         var (set, format) = RequireReadable(archivePath);
+        if (format == ArchiveFormat.Iso) return IsoArchiveService.List(archivePath, limits);
+        if (format == ArchiveFormat.Cab) return CabArchiveService.List(archivePath, limits);
         var archiveLength = set.TotalLength;
 
         var entries = new List<ArchiveEntryInfo>();
@@ -35,6 +37,9 @@ public static class ArchiveService
 
         if (tooMany)
             warnings.Add(new ArchiveWarning("too-many-entries", $"This archive holds more than {limits.MaxEntries:N0} entries. Only the first {limits.MaxEntries:N0} are shown, and extracting it will stop at that limit."));
+
+        if (format == ArchiveFormat.Ace)
+            warnings.Add(new ArchiveWarning("legacy-ace", "ACE is a legacy archive format. Extract only archives from sources you trust; Arca still applies path and extraction-size safety checks."));
 
         var unsafeEntries = entries.Where(e => e.UnsafeReason is not null).ToList();
         if (unsafeEntries.Count > 0)
@@ -81,6 +86,10 @@ public static class ArchiveService
         options ??= new ExtractOptions();
         var limits = options.Limits;
         var (set, format) = RequireReadable(archivePath);
+        if (format == ArchiveFormat.Iso)
+            return IsoArchiveService.Extract(archivePath, destinationFolder, options, progress, cancellationToken);
+        if (format == ArchiveFormat.Cab)
+            return CabArchiveService.Extract(archivePath, destinationFolder, options, progress, cancellationToken);
 
         var archiveLength = set.TotalLength;
         var mark = options.PropagateMarkOfTheWeb ? MarkOfTheWeb.Read(archivePath) : null;
@@ -236,6 +245,10 @@ public static class ArchiveService
     {
         limits ??= SafetyLimits.Default;
         var (set, format) = RequireReadable(archivePath);
+        if (format == ArchiveFormat.Iso)
+            return IsoArchiveService.Test(archivePath, progress, cancellationToken, limits);
+        if (format == ArchiveFormat.Cab)
+            return CabArchiveService.Test(archivePath, progress, cancellationToken, limits);
 
         var meter = new Meter(limits, set.TotalLength);
         var result = new TestResult();
@@ -307,10 +320,10 @@ public static class ArchiveService
     /// </summary>
     private static bool Walk(VolumeSet set, ArchiveFormat format, ReaderOptions readerOptions, Func<IEntry, Func<Stream>, bool> handle)
     {
-        if (format is ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz)
+        if (format is ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz or ArchiveFormat.Ace)
         {
             using var stream = OpenWhole(set);
-            using var streamReader = ReaderFactory.Open(stream, readerOptions);
+            using var streamReader = ReaderFactory.OpenReader(stream, readerOptions);
             while (streamReader.MoveToNextEntry())
             {
                 if (!handle(streamReader.Entry, () => streamReader.OpenEntryStream())) break;
@@ -324,13 +337,13 @@ public static class ArchiveService
         if (set.Kind is VolumeKind.Split or VolumeKind.Single)
         {
             using var stream = OpenWhole(set);
-            using var joined = ArchiveFactory.Open(stream, readerOptions);
+            using var joined = ArchiveFactory.OpenArchive(stream, readerOptions);
             Walk(joined, handle);
             return joined.IsSolid;
         }
 
         // RAR volumes and spanned ZIPs: SharpCompress finds the other parts itself from the one it is given.
-        using var archive = ArchiveFactory.Open(set.OpenPath, readerOptions);
+        using var archive = ArchiveFactory.OpenArchive(set.OpenPath, readerOptions);
         Walk(archive, handle);
         return archive.IsSolid;
     }
@@ -466,6 +479,8 @@ public static class ArchiveService
 
     private static bool NeedsWrapperFolder(VolumeSet set, ArchiveFormat format, string? password)
     {
+        if (format == ArchiveFormat.Iso) return IsoArchiveService.NeedsWrapperFolder(set.OpenPath);
+        if (format == ArchiveFormat.Cab) return CabArchiveService.NeedsWrapperFolder(set.OpenPath);
         var topLevel = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         WalkAskingForPassword(set, format, password, (entry, _) =>
         {

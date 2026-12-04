@@ -9,6 +9,7 @@ namespace Arca.Core;
 public enum CreateFormat
 {
     Zip,
+    Zipx,
     Tar,
     TarGz,
     TarBz2,
@@ -72,6 +73,7 @@ public static class ArchiveWriter
         CreateFormat.TarGz => ".tar.gz",
         CreateFormat.TarBz2 => ".tar.bz2",
         CreateFormat.SevenZip => ".7z",
+        CreateFormat.Zipx => ".zipx",
         CreateFormat.Rar => ".rar",
         _ => ".zip",
     };
@@ -82,6 +84,7 @@ public static class ArchiveWriter
         CreateFormat.TarGz => "TAR.GZ",
         CreateFormat.TarBz2 => "TAR.BZ2",
         CreateFormat.SevenZip => "7Z",
+        CreateFormat.Zipx => "ZIPX (LZMA)",
         CreateFormat.Rar => "RAR5",
         _ => "ZIP",
     };
@@ -316,18 +319,21 @@ public static class ArchiveWriter
 
     private static IWriter OpenWriter(Stream output, CreateOptions options)
     {
-        if (options.Format == CreateFormat.Zip)
+        if (options.Format is CreateFormat.Zip or CreateFormat.Zipx)
         {
-            var zip = new ZipWriterOptions(options.Level == PackLevel.Store ? CompressionType.None : CompressionType.Deflate)
+            // ZIPX has one LZMA setting here: Fast, Normal and Maximum are the same, only Store differs.
+            var compressedType = options.Format == CreateFormat.Zipx ? CompressionType.LZMA : CompressionType.Deflate;
+            var compressionType = options.Level == PackLevel.Store ? CompressionType.None : compressedType;
+            var zip = new ZipWriterOptions(compressionType) { UseZip64 = true };
+            if (compressionType == CompressionType.Deflate)
             {
-                UseZip64 = true,
-                DeflateCompressionLevel = options.Level switch
+                zip.CompressionLevel = (int)(options.Level switch
                 {
                     PackLevel.Fast => SharpCompress.Compressors.Deflate.CompressionLevel.BestSpeed,
                     PackLevel.Maximum => SharpCompress.Compressors.Deflate.CompressionLevel.BestCompression,
                     _ => SharpCompress.Compressors.Deflate.CompressionLevel.Default,
-                },
-            };
+                });
+            }
             return new ZipWriter(output, zip);
         }
 

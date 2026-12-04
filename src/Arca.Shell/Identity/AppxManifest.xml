@@ -39,12 +39,17 @@
               <com:Class Id="71F39F36-2A4B-4B8C-916E-7C3B4A881106" Path="ArcaShell.dll" ThreadingModel="STA" />
               <com:Class Id="71F39F37-2A4B-4B8C-916E-7C3B4A881107" Path="ArcaShell.dll" ThreadingModel="STA" />
               <com:Class Id="71F39F38-2A4B-4B8C-916E-7C3B4A881108" Path="ArcaShell.dll" ThreadingModel="Both" />
+              <com:Class Id="71F39F39-2A4B-4B8C-916E-7C3B4A881109" Path="ArcaShell.dll" ThreadingModel="STA" />
+              <com:Class Id="71F39F40-2A4B-4B8C-916E-7C3B4A881110" Path="ArcaShell.dll" ThreadingModel="STA" />
+              <com:Class Id="71F39F41-2A4B-4B8C-916E-7C3B4A881111" Path="ArcaShell.dll" ThreadingModel="STA" />
             </com:SurrogateServer>
           </com:ComServer>
         </com:Extension>
         <desktop4:Extension Category="windows.fileExplorerContextMenus">
           <desktop4:FileExplorerContextMenus>
             <desktop5:ItemType Type=".zip"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".zipx"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".ace"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
             <desktop5:ItemType Type=".7z"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
             <desktop5:ItemType Type=".rar"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
             <desktop5:ItemType Type=".tar"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
@@ -55,14 +60,19 @@
             <desktop5:ItemType Type=".tbz2"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
             <desktop5:ItemType Type=".xz"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
             <desktop5:ItemType Type=".txz"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
-            <desktop5:ItemType Type="*"><desktop5:Verb Id="ArcaCreateArchive" Clsid="71F39F35-2A4B-4B8C-916E-7C3B4A881105" /></desktop5:ItemType>
-            <desktop5:ItemType Type="Directory"><desktop5:Verb Id="ArcaCreateArchive" Clsid="71F39F35-2A4B-4B8C-916E-7C3B4A881105" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".iso"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".udf"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".cab"><desktop5:Verb Id="Arca" Clsid="71F39F31-2A4B-4B8C-916E-7C3B4A881101" /></desktop5:ItemType>
+            <desktop5:ItemType Type="*"><desktop5:Verb Id="ArcaCreateArchive" Clsid="71F39F35-2A4B-4B8C-916E-7C3B4A881105" /><desktop5:Verb Id="ArcaSearchWithPorta" Clsid="71F39F39-2A4B-4B8C-916E-7C3B4A881109" /><desktop5:Verb Id="ArcaCreateZip" Clsid="71F39F40-2A4B-4B8C-916E-7C3B4A881110" /><desktop5:Verb Id="ArcaCreate7z" Clsid="71F39F41-2A4B-4B8C-916E-7C3B4A881111" /></desktop5:ItemType>
+            <desktop5:ItemType Type="Directory"><desktop5:Verb Id="ArcaCreateArchive" Clsid="71F39F35-2A4B-4B8C-916E-7C3B4A881105" /><desktop5:Verb Id="ArcaSearchWithPorta" Clsid="71F39F39-2A4B-4B8C-916E-7C3B4A881109" /></desktop5:ItemType>
           </desktop4:FileExplorerContextMenus>
         </desktop4:Extension>
         <uap:Extension Category="windows.fileTypeAssociation">
           <uap3:FileTypeAssociation Name="arcaarchives">
             <uap:SupportedFileTypes>
               <uap:FileType>.zip</uap:FileType>
+              <uap:FileType>.zipx</uap:FileType>
+              <uap:FileType>.ace</uap:FileType>
               <uap:FileType>.7z</uap:FileType>
               <uap:FileType>.rar</uap:FileType>
               <uap:FileType>.tar</uap:FileType>
@@ -73,6 +83,9 @@
               <uap:FileType>.tbz2</uap:FileType>
               <uap:FileType>.xz</uap:FileType>
               <uap:FileType>.txz</uap:FileType>
+              <uap:FileType>.iso</uap:FileType>
+              <uap:FileType>.udf</uap:FileType>
+              <uap:FileType>.cab</uap:FileType>
               <uap:FileType>.001</uap:FileType>
             </uap:SupportedFileTypes>
             <desktop2:ThumbnailHandler Clsid="71F39F36-2A4B-4B8C-916E-7C3B4A881106" />

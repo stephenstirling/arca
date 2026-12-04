@@ -39,6 +39,7 @@ public sealed partial class MainWindow : Window
     private bool _draggingOut;
     private string _sortBy = "Name";
     private bool _sortDescending;
+    private readonly TaskbarProgress _taskbar;
 
     public MainWindow()
     {
@@ -49,6 +50,7 @@ public sealed partial class MainWindow : Window
         try { AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Arca.ico")); }
         catch (Exception ex) when (ex is not OutOfMemoryException) { }
         ResizeForDpi(1180, 760);
+        _taskbar = new TaskbarProgress(WindowNative.GetWindowHandle(this));
 
         EntryList.ItemsSource = _rows;
         Root.ActualThemeChanged += (_, _) => UpdateThemeChrome();
@@ -59,7 +61,11 @@ public sealed partial class MainWindow : Window
         UpdateHeaders();
         ShowArchive(null);
 
-        Closed += (_, _) => _cts?.Cancel();   // closing the window (or Integra's --quit) stops a running job
+        Closed += (_, _) =>
+        {
+            _cts?.Cancel();   // closing the window (or Integra's --quit) stops a running job
+            _taskbar.Dispose();
+        };
         _ = Task.Run(CleanOldViewFiles);
         _ = Task.Run(CleanOldDragFiles);
     }
@@ -367,11 +373,11 @@ public sealed partial class MainWindow : Window
         if (folder is not null) await CreateArchiveAsync(new List<string> { folder });
     }
 
-    private static readonly CreateFormat[] CreateFormats = { CreateFormat.Zip, CreateFormat.SevenZip, CreateFormat.Rar, CreateFormat.TarGz, CreateFormat.TarBz2, CreateFormat.Tar };
+    private static readonly CreateFormat[] CreateFormats = { CreateFormat.Zip, CreateFormat.Zipx, CreateFormat.SevenZip, CreateFormat.Rar, CreateFormat.TarGz, CreateFormat.TarBz2, CreateFormat.Tar };
     private static readonly PackLevel[] PackLevels = { PackLevel.Normal, PackLevel.Maximum, PackLevel.Fast, PackLevel.Store };
 
     /// <summary>Asks for a name, format and place, makes the archive, then opens it.</summary>
-    public async Task CreateArchiveAsync(IReadOnlyList<string> sources)
+    public async Task CreateArchiveAsync(IReadOnlyList<string> sources, int preferredFormatIndex = 0)
     {
         if (_busy || sources.Count == 0) return;
         await WhenLoadedAsync();   // started from Explorer, this runs before the window has a XamlRoot for its dialog
@@ -388,7 +394,9 @@ public sealed partial class MainWindow : Window
                 ? "Packing " + Path.GetFileName(first)
                 : $"Packing {sources.Count:N0} items: " + string.Join(", ", sources.Take(3).Select(p => Path.GetFileName(Path.TrimEndingDirectorySeparator(p)))) + (sources.Count > 3 ? ", …" : ""),
         };
-        var nameBox = new TextBox { Header = "Archive name", Text = ArchiveWriter.SuggestName(sources, CreateFormat.Zip) };
+        preferredFormatIndex = Math.Clamp(preferredFormatIndex, 0, CreateFormats.Length - 1);
+        var preferredFormat = CreateFormats[preferredFormatIndex];
+        var nameBox = new TextBox { Header = "Archive name", Text = ArchiveWriter.SuggestName(sources, preferredFormat) };
         var formatBox = new ComboBox { Header = "Format", ItemsSource = CreateFormats.Select(ArchiveWriter.DisplayName).ToList(), SelectedIndex = 0, MinWidth = 170 };
         var levelBox = new ComboBox
         {
@@ -435,6 +443,7 @@ public sealed partial class MainWindow : Window
                         : "Encrypted with AES-256. File names stay visible, and Windows' own zip folders can't open it: use Arca or 7-Zip.";
         }
         UpdatePasswordHint();
+        if (preferredFormatIndex != 0) formatBox.SelectedIndex = preferredFormatIndex;
         changeButton.Click += async (_, _) =>
         {
             var picked = await PickFolderAsync();
@@ -549,10 +558,7 @@ public sealed partial class MainWindow : Window
         SetBusy("Creating " + archiveName + "…");
         var token = NewToken();
         // 7-Zip reports how far it is through the bytes, not a file count.
-        var progress = new Progress<ExtractProgress>(p =>
-            BusyText.Text = p.FilesExtracted > 0
-                ? $"Packing: {p.FilesExtracted:N0} files, {ArchiveService.FormatBytes(p.BytesWritten)}   {p.CurrentEntry}"
-                : $"Packing: {ArchiveService.FormatBytes(p.BytesWritten)}   {p.CurrentEntry}");
+        var progress = new Progress<ExtractProgress>(p => ReportProgress(p, 0, "Packing"));
         CreateResult result;
         try
         {
@@ -561,11 +567,13 @@ public sealed partial class MainWindow : Window
         catch (OperationCanceledException)
         {
             ShowMessage(InfoBarSeverity.Informational, "Cancelled", "No archive was made.");
+            OperationNotifications.Show("Archive creation cancelled", archiveName);
             return;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             ShowMessage(InfoBarSeverity.Error, "Couldn't create " + archiveName, ex.Message);
+            OperationNotifications.Show("Archive creation failed", archiveName + ": " + ex.Message);
             return;
         }
         finally
@@ -595,16 +603,18 @@ public sealed partial class MainWindow : Window
             var more = result.Skipped.Count > 5 ? $"\n…and {result.Skipped.Count - 5:N0} more." : "";
             ShowMessage(InfoBarSeverity.Warning, $"Created {archiveName}, but {result.Skipped.Count:N0} {Plural(result.Skipped.Count, "item")} left out",
                 message + "\n" + examples + more);
+            OperationNotifications.Show("Archive created with warnings", $"{result.Skipped.Count:N0} items were left out of {archiveName}.");
         }
         else
         {
             ShowMessage(InfoBarSeverity.Success, "Created " + archiveName, message);
+            OperationNotifications.Show("Archive created", message);
         }
     }
 
     private static string StripArchiveExtension(string name)
     {
-        foreach (var ext in new[] { ".tar.gz", ".tar.bz2", ".tgz", ".tar", ".zip", ".7z" })
+        foreach (var ext in new[] { ".tar.gz", ".tar.bz2", ".tgz", ".tar", ".zipx", ".zip", ".7z" })
             if (name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) return name[..^ext.Length];
         return name;
     }
@@ -637,6 +647,7 @@ public sealed partial class MainWindow : Window
             ? selection.SelectMany(n => n.IsFolder ? n.Descendants().Prepend(n) : new[] { n })
             : _root.Descendants();
         if (scope.Any(n => n.IsEncrypted) && !await EnsurePasswordAsync()) return;
+        long expectedBytes = scope.Where(n => !n.IsFolder).Sum(n => Math.Max(0, n.Size));
 
         var options = new ExtractOptions
         {
@@ -651,8 +662,7 @@ public sealed partial class MainWindow : Window
         HideMessage();
         SetBusy("Extracting…");
         var token = NewToken();
-        var progress = new Progress<ExtractProgress>(p =>
-            BusyText.Text = $"Extracting: {p.FilesExtracted:N0} files, {ArchiveService.FormatBytes(p.BytesWritten)}   {p.CurrentEntry}");
+        var progress = new Progress<ExtractProgress>(p => ReportProgress(p, expectedBytes, "Extracting"));
         try
         {
             var result = await Task.Run(() => ArchiveService.Extract(listing.ArchivePath, folder, options, progress, token), token);
@@ -662,10 +672,12 @@ public sealed partial class MainWindow : Window
         catch (OperationCanceledException)
         {
             ShowMessage(InfoBarSeverity.Informational, "Extraction cancelled", "Files already written were left where they are.");
+            OperationNotifications.Show("Extraction cancelled", "Files already written were left in the destination folder.");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             ShowMessage(InfoBarSeverity.Error, "Extraction failed", ex.Message);
+            OperationNotifications.Show("Extraction failed", ex.Message);
         }
         finally
         {
@@ -679,6 +691,7 @@ public sealed partial class MainWindow : Window
         {
             ShowMessage(InfoBarSeverity.Error, "Extraction stopped for safety",
                 result.AbortReason + $"\nFiles already written ({result.FilesExtracted:N0}) are in {result.Destination}.", OpenFolderButton(result.Destination));
+            OperationNotifications.Show("Extraction stopped for safety", result.AbortReason);
             return;
         }
 
@@ -689,10 +702,12 @@ public sealed partial class MainWindow : Window
             var more = result.Skipped.Count > 5 ? $"\n…and {result.Skipped.Count - 5:N0} more." : "";
             ShowMessage(InfoBarSeverity.Warning, $"{result.Skipped.Count:N0} {(result.Skipped.Count == 1 ? "entry" : "entries")} skipped",
                 message + "\n" + examples + more, OpenFolderButton(result.Destination));
+            OperationNotifications.Show("Extraction completed with skipped entries", message);
         }
         else
         {
             ShowMessage(InfoBarSeverity.Success, "Done", message, OpenFolderButton(result.Destination));
+            OperationNotifications.Show("Extraction complete", message);
         }
     }
 
@@ -732,14 +747,14 @@ public sealed partial class MainWindow : Window
         HideMessage();
         SetBusy("Checking archive and recovering readable files…");
         var token = NewToken();
-        var progress = new Progress<ExtractProgress>(p =>
-            BusyText.Text = $"Recovering: {p.FilesExtracted:N0} files, {ArchiveService.FormatBytes(p.BytesWritten)}   {p.CurrentEntry}");
+        var progress = new Progress<ExtractProgress>(p => ReportProgress(p, listing.TotalSize, "Recovering"));
         try
         {
             var result = await Task.Run(
                 () => ArchiveRepairService.RepairToZip(listing.ArchivePath, output, _password, progress, token),
                 token);
             var summary = $"{result.FilesRecovered:N0} {Plural(result.FilesRecovered, "file")} recovered ({ArchiveService.FormatBytes(result.BytesRecovered)}) to {result.ArchivePath}. The original was not changed.";
+            OperationNotifications.Show("Archive recovery complete", summary);
             if (result.Skipped.Count > 0)
             {
                 var details = string.Join("\n", result.Skipped.Take(8).Select(s => $"• {s.Path}: {s.Reason}"));
@@ -755,10 +770,12 @@ public sealed partial class MainWindow : Window
         catch (OperationCanceledException)
         {
             ShowMessage(InfoBarSeverity.Informational, "Recovery cancelled", "The original archive was not changed. No replacement archive was published.");
+            OperationNotifications.Show("Archive recovery cancelled", "The original archive was not changed.");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             ShowMessage(InfoBarSeverity.Error, "Recovery couldn't finish", ex.Message);
+            OperationNotifications.Show("Archive recovery failed", ex.Message);
         }
         finally
         {
@@ -775,12 +792,13 @@ public sealed partial class MainWindow : Window
         HideMessage();
         SetBusy("Testing…");
         var token = NewToken();
-        var progress = new Progress<ExtractProgress>(p =>
-            BusyText.Text = $"Testing: {p.FilesExtracted:N0} files, {ArchiveService.FormatBytes(p.BytesWritten)}   {p.CurrentEntry}");
+        var progress = new Progress<ExtractProgress>(p => ReportProgress(p, listing.TotalSize, "Testing"));
         try
         {
             var r = await Task.Run(() => ArchiveService.Test(listing.ArchivePath, _password, progress, token), token);
             var skipped = r.Skipped.Count > 0 ? $"\n{r.Skipped.Count:N0} password-protected {Plural(r.Skipped.Count, "file")} not checked." : "";
+            OperationNotifications.Show(r.Failed.Count == 0 && r.AbortReason is null ? "Archive test complete" : "Archive test found problems",
+                $"{r.FilesOk:N0} files checked, {r.Failed.Count:N0} damaged, {r.Skipped.Count:N0} skipped.");
             if (r.AbortReason is not null)
                 ShowMessage(InfoBarSeverity.Error, "Test stopped for safety", r.AbortReason);
             else if (r.Failed.Count == 0)
@@ -796,10 +814,12 @@ public sealed partial class MainWindow : Window
         catch (OperationCanceledException)
         {
             ShowMessage(InfoBarSeverity.Informational, "Test cancelled", "");
+            OperationNotifications.Show("Archive test cancelled", Path.GetFileName(listing.ArchivePath));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             ShowMessage(InfoBarSeverity.Error, "The test couldn't finish", ex.Message);
+            OperationNotifications.Show("Archive test failed", ex.Message);
         }
         finally
         {
@@ -1018,21 +1038,32 @@ public sealed partial class MainWindow : Window
             }, token);
 
             if (code == 0)
+            {
                 ShowMessage(InfoBarSeverity.Success, "Microsoft Defender found no threats",
                     $"It checked {name} and the files inside it. Defender only recognises known malware, so Arca's own safety checks still apply.");
+                OperationNotifications.Show("Microsoft Defender scan complete", name + ": no threats found.");
+            }
             else if (code == 2)
+            {
                 ShowMessage(InfoBarSeverity.Error, "Microsoft Defender found a threat",
                     $"Don't extract {name}. Defender will handle it as set in Windows Security (usually it moves the file to quarantine).");
+                OperationNotifications.Show("Microsoft Defender found a threat", name + ". Do not extract it.");
+            }
             else
+            {
                 ShowMessage(InfoBarSeverity.Warning, "The scan didn't finish", $"Defender's scanner stopped with code {code}.");
+                OperationNotifications.Show("Microsoft Defender scan incomplete", name + ": exit code " + code + ".");
+            }
         }
         catch (OperationCanceledException)
         {
             ShowMessage(InfoBarSeverity.Informational, "Scan cancelled", "");
+            OperationNotifications.Show("Microsoft Defender scan cancelled", name);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             ShowMessage(InfoBarSeverity.Error, "The scan couldn't run", ex.Message);
+            OperationNotifications.Show("Microsoft Defender scan failed", ex.Message);
         }
         finally
         {
@@ -1222,7 +1253,13 @@ public sealed partial class MainWindow : Window
         await Windows.System.Launcher.LaunchUriAsync(Associations.DefaultAppsPage);
     }
 
-    private void Cancel_Click(object sender, RoutedEventArgs e) => _cts?.Cancel();
+    private void Cancel_Click(object sender, RoutedEventArgs e)
+    {
+        if (_cts is null || _cts.IsCancellationRequested) return;
+        BusyText.Text = "Cancelling…";
+        _taskbar.SetPaused();
+        _cts.Cancel();
+    }
 
     // ---------- Theme and options ----------
 
@@ -1345,7 +1382,39 @@ public sealed partial class MainWindow : Window
         _busy = text is not null;
         BusyPanel.Visibility = _busy ? Visibility.Visible : Visibility.Collapsed;
         BusyText.Text = text ?? "";
+        if (_busy)
+        {
+            BusyProgressBar.IsIndeterminate = true;
+            BusyProgressBar.Value = 0;
+            _taskbar.SetIndeterminate();
+        }
+        else
+        {
+            BusyProgressBar.IsIndeterminate = true;
+            BusyProgressBar.Value = 0;
+            _taskbar.Clear();
+        }
         UpdateCommands();
+    }
+
+    private void ReportProgress(ExtractProgress progress, long total, string operation)
+    {
+        if (_cts?.IsCancellationRequested == true) return;
+        BusyText.Text = progress.FilesExtracted > 0
+            ? $"{operation}: {progress.FilesExtracted:N0} files, {ArchiveService.FormatBytes(progress.BytesWritten)}   {progress.CurrentEntry}"
+            : $"{operation}: {ArchiveService.FormatBytes(progress.BytesWritten)}   {progress.CurrentEntry}";
+        if (total > 0)
+        {
+            var completed = Math.Clamp(progress.BytesWritten, 0, total);
+            BusyProgressBar.IsIndeterminate = false;
+            BusyProgressBar.Value = completed * 100.0 / total;
+            _taskbar.SetValue(completed, total);
+        }
+        else
+        {
+            BusyProgressBar.IsIndeterminate = true;
+            _taskbar.SetIndeterminate();
+        }
     }
 
     private void UpdateCommands()

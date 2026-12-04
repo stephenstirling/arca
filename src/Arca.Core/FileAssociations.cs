@@ -23,8 +23,8 @@ public static class FileAssociations
     /// <summary>Only formats <see cref="ArchiveFormats.CanRead"/> accepts: offering Arca for a file it then refuses would be worse than not offering it.</summary>
     public static readonly IReadOnlyList<string> Extensions =
     [
-        ".zip", ".7z", ".rar",
-        ".tar", ".gz", ".tgz", ".bz2", ".tbz", ".tbz2", ".xz", ".txz",
+        ".zip", ".zipx", ".7z", ".rar", ".ace",
+        ".tar", ".gz", ".tgz", ".bz2", ".tbz", ".tbz2", ".xz", ".txz", ".iso", ".udf", ".cab",
     ];
 
     public static string OpenWithProgidsKey(string extension) => $@"Software\Classes\{extension}\OpenWithProgids";
@@ -46,7 +46,7 @@ public static class FileAssociations
             new(ApplicationKey + @"\shell\open\command", "", command),
 
             new(CapabilitiesKey, "ApplicationName", RegisteredName),
-            new(CapabilitiesKey, "ApplicationDescription", "Open, test and extract ZIP, 7z, RAR and TAR archives."),
+            new(CapabilitiesKey, "ApplicationDescription", "Open, test and extract ZIP/ZIPX, 7z, RAR, ACE, TAR, ISO/UDF images and CAB files."),
             new(CapabilitiesKey, "ApplicationIcon", icon),
             new(RegisteredApplicationsKey, RegisteredName, CapabilitiesKey),
         };
