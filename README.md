@@ -9,6 +9,8 @@ that [Integra](https://github.com/stephenstirling/integra) installs and updates.
   Output is counted as it is written, so a zip bomb stops at a size or compression-ratio limit instead of filling the disk.
 - **Keeps the "downloaded from the internet" mark** (Mark-of-the-Web) on extracted files, so SmartScreen and Office still check them.
 - **Smart extract.** Several top-level items go into a folder named after the archive; a single folder is left as it is.
+- **Edit a file inside an archive.** Open it from the list, change it in its usual app and save: Arca notices and offers
+  to put it back into the archive (ZIP, 7z and TAR). Closing the archive or Arca with changes not yet saved into it asks first.
 
 ## Formats
 
