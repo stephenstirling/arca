@@ -20,7 +20,7 @@ src\Arca\bin\x64\Debug\net8.0-windows10.0.19041.0\win-x64\Arca.exe  [archive fil
   `EntryPathGuard.cs` (refuses `../`, absolute paths, device names, streams, links),
   `ArchiveService.cs` (list, extract, test, with size and zip-bomb limits), `ArchiveTree.cs` (folders from the
   flat list of names), `Volumes.cs` (finds every part of a multi-part archive), `ConcatenatedStream.cs`,
-  `ArchiveWriter.cs` (creates archives), `SevenZipCli.cs` (runs the bundled 7za.exe for 7z and password-protected
+  `ArchiveWriter.cs` (creates archives), `EditedFile.cs` (a file opened from an archive, watched so edits can be saved back), `SevenZipCli.cs` (runs the bundled 7za.exe for 7z and password-protected
   archives), `FileAssociations.cs` (what Arca registers for "Open with"), `Crc32.cs`, `MarkOfTheWeb.cs`, `Models.cs`
 - `src/Arca/` - the WinUI 3 app. `Program.cs` entry point, `Cli.cs` (the switches Integra uses),
   `MainWindow.xaml(.cs)` the WinRAR-style window (menu, toolbar, path bar, file list, status bar, light/dark),
