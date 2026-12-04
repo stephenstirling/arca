@@ -94,12 +94,47 @@ public static class FileAssociations
         }
     }
 
+    /// <summary>The drop handler's class id; must match DropId in src/Arca.Shell/ArchiveDropHandler.cpp.</summary>
+    public const string DropHandlerClsid = "{71F39F42-2A4B-4B8C-916E-7C3B4A881112}";
+
+    /// <summary>The archive types files can be dropped onto in File Explorer: the ones Arca can change in place.</summary>
+    public static readonly IReadOnlyList<string> DropExtensions = [".zip", ".7z", ".tar"];
+
+    private const string DropHandlerClassKey = @"Software\Classes\CLSID\" + DropHandlerClsid;
+
+    /// <summary>
+    /// Dropping files onto an archive in File Explorer adds them to it: ArcaShell.dll's drop handler, registered per
+    /// user as a classic in-proc server (packaged manifests have no drop-handler extension). It is attached to Arca's
+    /// own file type and, through SystemFileAssociations, to the archive types it can change, so it also works where
+    /// another program is the default, as long as that program has no drop handler of its own (Windows' ZIP folders do,
+    /// and theirs wins).
+    /// </summary>
+    public static IReadOnlyList<RegistryEntry> DropHandlerPlan(string shellDllPath)
+    {
+        var entries = new List<RegistryEntry>
+        {
+            new(DropHandlerClassKey, "", "Arca: add files dropped onto an archive"),
+            new(DropHandlerClassKey + @"\InprocServer32", "", shellDllPath),
+            new(DropHandlerClassKey + @"\InprocServer32", "ThreadingModel", "Apartment"),
+            new(ProgIdKey + @"\shellex\DropHandler", "", DropHandlerClsid),
+        };
+        foreach (var ext in DropExtensions)
+            entries.Add(new(SystemDropHandlerKey(ext), "", DropHandlerClsid));
+        return entries;
+    }
+
+    /// <summary>Everything <see cref="DropHandlerPlan"/> writes, for turning it off.</summary>
+    public static IReadOnlyList<string> DropHandlerKeys =>
+        [DropHandlerClassKey, ProgIdKey + @"\shellex\DropHandler", .. DropExtensions.Select(SystemDropHandlerKey)];
+
+    private static string SystemDropHandlerKey(string extension) => $@"Software\Classes\SystemFileAssociations\{extension}\shellex\DropHandler";
+
     /// <summary>Registry keys of the registry-based context menu, removed once the modern menu is registered.</summary>
     public static IReadOnlyList<string> LegacyContextMenuKeys =>
         [.. Extensions.Select(ArchiveMenuKey), .. AddToArchiveKeys];
 
     public static IReadOnlyList<string> ContextMenuKeys =>
-        [.. LegacyContextMenuKeys, ShellExecutableKey];
+        [.. LegacyContextMenuKeys, .. DropHandlerKeys, ShellExecutableKey];
 
     /// <summary>SystemFileAssociations, so the submenu shows whichever program the person made the default for that type.</summary>
     private static string ArchiveMenuKey(string extension) => $@"Software\Classes\SystemFileAssociations\{extension}\shell\Arca";

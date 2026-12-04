@@ -9,6 +9,9 @@ public partial class App : Application
     /// <summary>What File Explorer's right-click menu asked for, set by <see cref="Program"/> before start-up.</summary>
     public static ShellRequest? ShellRequest { get; set; }
 
+    /// <summary>Files dropped onto an archive in File Explorer, set by <see cref="Program"/> before start-up.</summary>
+    public static (string Archive, IReadOnlyList<string> Paths)? DropRequest { get; set; }
+
     public App()
     {
         InitializeComponent();
@@ -44,6 +47,12 @@ public partial class App : Application
         }
 
         _ = Task.Run(Associations.Register);
+
+        if (DropRequest is { } drop)
+        {
+            _ = _window.AddDroppedAsync(drop.Archive, drop.Paths);
+            return;
+        }
 
         if (ShellRequest is { Verb: ShellVerb.Add or ShellVerb.AddZip or ShellVerb.AddSevenZip } add)
         {
