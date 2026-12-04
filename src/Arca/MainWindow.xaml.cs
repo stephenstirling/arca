@@ -40,6 +40,12 @@ public sealed partial class MainWindow : Window
     private string _sortBy = "Name";
     private bool _sortDescending;
     private readonly TaskbarProgress _taskbar;
+    private readonly List<EditWatch> _edits = new();
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _editTimer;
+    private bool _closeConfirmed;
+
+    /// <summary>A file opened with View, watched so changes saved in its app can go back into the archive.</summary>
+    private sealed record EditWatch(EditedFile File, FileSystemWatcher Watcher);
 
     public MainWindow()
     {
@@ -62,9 +68,20 @@ public sealed partial class MainWindow : Window
         UpdateHeaders();
         ShowArchive(null);
 
+        // Closing with edits not yet saved into the archive asks first, like an editor would. Integra's --quit closes
+        // the window the same way, so an update waits for that answer rather than throwing the changes away.
+        AppWindow.Closing += async (_, e) =>
+        {
+            if (_closeConfirmed || !_edits.Any(x => x.File.HasChanged())) return;
+            e.Cancel = true;
+            if (!await SettleEditsAsync()) return;
+            _closeConfirmed = true;
+            Close();
+        };
         Closed += (_, _) =>
         {
             _cts?.Cancel();   // closing the window (or Integra's --quit) stops a running job
+            StopWatchingEdits(null);
             _taskbar.Dispose();
         };
         _ = Task.Run(CleanOldViewFiles);
@@ -94,6 +111,7 @@ public sealed partial class MainWindow : Window
     public async Task LoadAsync(string path, string? password = null)
     {
         if (_busy) return;
+        if (_listing is { } open && !SamePath(open.ArchivePath, path) && !await SettleEditsAsync()) return;
         HideMessage();
         bool wrong = false;
         while (true)
@@ -133,6 +151,7 @@ public sealed partial class MainWindow : Window
 
     private void ShowArchive(ArchiveListing? listing)
     {
+        StopWatchingEdits(listing?.ArchivePath);
         _listing = listing;
         _password = null;
         _root = listing is null ? null : ArchiveTree.Build(listing.Entries);
@@ -676,14 +695,20 @@ public sealed partial class MainWindow : Window
         return ArchiveService.CanOpen(path);
     }
 
-    private void CloseArchive_Click(object sender, RoutedEventArgs e)
+    private async void CloseArchive_Click(object sender, RoutedEventArgs e)
     {
-        if (_busy) return;
+        if (_busy || !await SettleEditsAsync()) return;
         HideMessage();
         ShowArchive(null);
     }
 
-    private void Exit_Click(object sender, RoutedEventArgs e) => Close();
+    private async void Exit_Click(object sender, RoutedEventArgs e)
+    {
+        // Close() from code doesn't raise AppWindow.Closing, so the question about unsaved edits is asked here.
+        if (!await SettleEditsAsync()) return;
+        _closeConfirmed = true;
+        Close();
+    }
 
     private async void Extract_Click(object sender, RoutedEventArgs e)
     {
@@ -1007,7 +1032,12 @@ public sealed partial class MainWindow : Window
             var r = await Task.Run(() => ArchiveService.Extract(listing.ArchivePath, temp, options, null, token), token);
             var path = Path.Combine(r.Destination, node.Name);
             if (r.FilesExtracted == 1 && File.Exists(path))
+            {
+                // Fingerprinted before its app can touch it, and off the UI thread: the file may be large.
+                var edited = await Task.Run(() => StartEditing(listing, node, path));
                 Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                if (edited is not null) WatchForEdits(edited);
+            }
             else
             {
                 _password = null;
@@ -1023,6 +1053,167 @@ public sealed partial class MainWindow : Window
         {
             SetBusy(null);
         }
+    }
+
+    private static bool SamePath(string a, string b) =>
+        string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+
+    private static EditedFile? StartEditing(ArchiveListing listing, ArchiveNode node, string path)
+    {
+        try { return EditedFile.Start(listing.ArchivePath, node.FullPath, path); }
+        catch (IOException) { return null; }
+    }
+
+    /// <summary>Watches a file just opened with View, so changes saved in its app can be offered back to the archive.</summary>
+    private void WatchForEdits(EditedFile file)
+    {
+        // Apps save in different ways (write in place, or write a temporary file and rename it over this one), so
+        // every kind of event just restarts the timer; the content is compared once things are quiet.
+        var watcher = new FileSystemWatcher(Path.GetDirectoryName(file.LocalPath)!, file.Name)
+        {
+            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName,
+        };
+        watcher.Changed += (_, _) => DispatcherQueue.TryEnqueue(RestartEditTimer);
+        watcher.Created += (_, _) => DispatcherQueue.TryEnqueue(RestartEditTimer);
+        watcher.Renamed += (_, _) => DispatcherQueue.TryEnqueue(RestartEditTimer);
+        watcher.EnableRaisingEvents = true;
+        _edits.Add(new EditWatch(file, watcher));
+    }
+
+    /// <summary>Stops watching files opened from any archive other than <paramref name="keepFor"/> (null: all of them).</summary>
+    private void StopWatchingEdits(string? keepFor)
+    {
+        foreach (var edit in _edits.Where(x => keepFor is null || !SamePath(x.File.ArchivePath, keepFor)).ToList())
+        {
+            edit.Watcher.Dispose();
+            _edits.Remove(edit);
+        }
+    }
+
+    private void RestartEditTimer()
+    {
+        if (_editTimer is null)
+        {
+            _editTimer = DispatcherQueue.CreateTimer();
+            _editTimer.Interval = TimeSpan.FromSeconds(1.5);   // lets an app finish writing before the file is read
+            _editTimer.IsRepeating = false;
+            _editTimer.Tick += (_, _) => OfferToSaveEdits();
+        }
+        _editTimer.Stop();
+        _editTimer.Start();
+    }
+
+    private async void OfferToSaveEdits()
+    {
+        if (_busy)
+        {
+            RestartEditTimer();
+            return;
+        }
+        var files = _edits.Select(x => x.File).ToList();
+        if (await Task.Run(() => files.FirstOrDefault(f => f.HasChanged())) is not { } file || _busy) return;
+
+        if (EditProblem() is not null)
+        {
+            var show = new Button { Content = "Show the edited file" };
+            show.Click += (_, _) =>
+            {
+                file.Dismiss();
+                HideMessage();
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{file.LocalPath}\"") { UseShellExecute = true });
+            };
+            ShowMessage(InfoBarSeverity.Warning, file.Name + " was changed",
+                Path.GetFileName(file.ArchivePath) + " can't be changed, so the edits can't go back into it. Save the file somewhere else to keep them: Arca removes its temporary copies after a day.", show);
+            return;
+        }
+
+        var save = new Button { Content = "Save into archive" };
+        save.Click += async (_, _) => await SaveEditAsync(file);
+        ShowMessage(InfoBarSeverity.Informational, file.Name + " was changed",
+            "Save the changes into " + Path.GetFileName(file.ArchivePath) + "?", save);
+    }
+
+    /// <summary>Puts the edited file back into the archive in place of the original. True when it's saved.</summary>
+    private async Task<bool> SaveEditAsync(EditedFile file)
+    {
+        if (_busy || _listing is not { } listing || !SamePath(listing.ArchivePath, file.ArchivePath)) return false;
+        if (!await PasswordForAddingAsync(listing)) return false;
+
+        var stage = Path.Combine(ViewRoot, "save-" + Guid.NewGuid().ToString("N")[..12]);
+        var snapshot = await Task.Run(() => file.Snapshot(stage));
+        if (snapshot is null)
+        {
+            ShowMessage(InfoBarSeverity.Warning, "Couldn't read " + file.Name, "Its app may still be saving it. Try again in a moment.");
+            return false;
+        }
+        try
+        {
+            var password = _password;
+            var saved = await EditAsync("Saving " + file.Name + " into the archive…", (progress, token) =>
+            {
+                var result = ArchiveEditor.Add(listing, new[] { snapshot }, file.FolderInArchive, password, progress, token);
+                if (result.FilesAdded != 1)
+                    throw new IOException(result.Skipped.FirstOrDefault()?.Reason ?? file.Name + " couldn't be added.");
+                return file.Name + " saved into " + Path.GetFileName(listing.ArchivePath);
+            }, select: () => file.EntryPath);
+            if (saved) file.MarkSaved(snapshot);
+            return saved;
+        }
+        finally
+        {
+            try { Directory.Delete(stage, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>
+    /// Before the archive is closed or another one opened: asks about each edited file not yet saved into it. False
+    /// when the person cancels, or a save they asked for didn't work, so whatever was about to happen shouldn't.
+    /// </summary>
+    private async Task<bool> SettleEditsAsync()
+    {
+        if (_edits.Any(x => x.File.HasChanged()) && _busy)
+        {
+            ShowMessage(InfoBarSeverity.Informational, "Arca is still working",
+                "Some edited files aren't saved into the archive yet. Try again once the current job has finished.");
+            return false;
+        }
+        foreach (var file in _edits.Select(x => x.File).Where(f => f.HasChanged()).ToList())
+        {
+            var canSave = EditProblem() is null;
+            var dialog = new ContentDialog
+            {
+                Title = "Save changes to " + file.Name + "?",
+                Content = new TextBlock
+                {
+                    Text = canSave
+                        ? "It was changed after you opened it from " + Path.GetFileName(file.ArchivePath) + ", and the changes aren't in the archive yet."
+                        : "It was changed after you opened it, but " + Path.GetFileName(file.ArchivePath) + " can't be changed. Save the file somewhere else first if you want to keep your changes.",
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                PrimaryButtonText = canSave ? "Save into archive" : "",
+                SecondaryButtonText = canSave ? "Don't save" : "Discard changes",
+                CloseButtonText = "Cancel",
+                DefaultButton = canSave ? ContentDialogButton.Primary : ContentDialogButton.Close,
+                XamlRoot = Root.XamlRoot,
+                RequestedTheme = Root.ActualTheme,
+            };
+            ContentDialogResult answer;
+            try { answer = await dialog.ShowAsync(); }
+            catch (COMException) { return false; }   // another dialog is already open
+            switch (answer)
+            {
+                case ContentDialogResult.Primary:
+                    if (!await SaveEditAsync(file)) return false;
+                    break;
+                case ContentDialogResult.Secondary:
+                    file.Dismiss();
+                    break;
+                default:
+                    return false;
+            }
+        }
+        return true;
     }
 
     private static string ViewRoot => Path.Combine(Path.GetTempPath(), "Arca", "View");
@@ -1780,20 +1971,7 @@ public sealed partial class MainWindow : Window
             return;
         }
         var into = targetFolder ?? CurrentFolderPath;
-
-        // New files are encrypted like the ones already there, which needs the archive's own password.
-        if (listing.Entries.Any(x => x.IsEncrypted))
-        {
-            if (!await EnsurePasswordAsync()) return;
-            var pw = _password!;
-            if (!await Task.Run(() => ArchiveEditor.PasswordOpens(listing, pw)))
-            {
-                _password = null;
-                ShowMessage(InfoBarSeverity.Error, "That password is wrong",
-                    "Files added with a different password would need two passwords to open. Try again with the archive's password.");
-                return;
-            }
-        }
+        if (!await PasswordForAddingAsync(listing)) return;
 
         var replaced = await Task.Run(() => ArchiveEditor.WouldReplace(listing, sources, into));
         if (replaced.Count > 0)
@@ -1867,12 +2045,28 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Runs one change to the archive, then reads it again and goes back to the folder that was showing.
-    /// <paramref name="work"/> returns the message to show when it worked.
+    /// New files are encrypted like the ones already there, which needs the archive's own password. False when it
+    /// isn't known or is wrong (already explained to the person).
     /// </summary>
-    private async Task EditAsync(string busyText, Func<IProgress<ExtractProgress>, CancellationToken, string> work, Func<string>? select = null)
+    private async Task<bool> PasswordForAddingAsync(ArchiveListing listing)
     {
-        if (_listing is not { } listing) return;
+        if (!listing.Entries.Any(x => x.IsEncrypted)) return true;
+        if (!await EnsurePasswordAsync()) return false;
+        var pw = _password!;
+        if (await Task.Run(() => ArchiveEditor.PasswordOpens(listing, pw))) return true;
+        _password = null;
+        ShowMessage(InfoBarSeverity.Error, "That password is wrong",
+            "Files added with a different password would need two passwords to open. Try again with the archive's password.");
+        return false;
+    }
+
+    /// <summary>
+    /// Runs one change to the archive, then reads it again and goes back to the folder that was showing.
+    /// <paramref name="work"/> returns the message to show when it worked. True when the change was made.
+    /// </summary>
+    private async Task<bool> EditAsync(string busyText, Func<IProgress<ExtractProgress>, CancellationToken, string> work, Func<string>? select = null)
+    {
+        if (_listing is not { } listing) return false;
         var folder = CurrentFolderPath;
         var password = _password;
         HideMessage();
@@ -1913,6 +2107,7 @@ public sealed partial class MainWindow : Window
             }
         }
         if (done is not null) ShowMessage(InfoBarSeverity.Success, "Done", done);
+        return done is not null;
     }
 
     private async Task<bool> ConfirmAsync(string title, string message, string action)
