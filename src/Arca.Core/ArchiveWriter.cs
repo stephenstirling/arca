@@ -46,6 +46,12 @@ public sealed record CreateOptions
     /// <summary>Optional maximum volume size in bytes. Supported for 7z archives; zero means one file.</summary>
     public long VolumeSizeBytes { get; init; }
 
+    /// <summary>Makes a self-extracting .exe (7z only, one file): see <see cref="SelfExtractor"/>.</summary>
+    public bool SelfExtracting { get; init; }
+
+    /// <summary>7-Zip's extractor program for <see cref="SelfExtracting"/>. Null means the copy shipped beside Arca.</summary>
+    public string? SfxModulePath { get; init; }
+
     public bool RarSolid { get; init; } = true;
     public int RarRecoveryRecordPercent { get; init; } = 5;
     public string? RarPath { get; init; }
@@ -141,6 +147,8 @@ public static class ArchiveWriter
             throw new ArgumentException($"{DisplayName(options.Format)} archives can't have a password. Choose ZIP or 7Z.", nameof(options));
 
         var target = Path.GetFullPath(archivePath);
+        if (options.SelfExtracting && SelfExtractor.WhyNot(options, target) is { } whyNot)
+            throw new ArgumentException(whyNot, nameof(options));
         if (File.Exists(target) && !options.Overwrite)
             throw new IOException($"{Path.GetFileName(target)} already exists.");
         if (Directory.Exists(target))
@@ -165,7 +173,22 @@ public static class ArchiveWriter
             if (options.Format == CreateFormat.SevenZip || encrypted)
             {
                 SevenZipCli.Create(options.SevenZipPath ?? SevenZipCli.DefaultPath, temp, options, plan, result, progress, cancellationToken);
-                if (options.VolumeSizeBytes > 0)
+                if (options.SelfExtracting)
+                {
+                    var exe = temp + ".exe";
+                    try
+                    {
+                        SelfExtractor.Build(options.SfxModulePath ?? SelfExtractor.DefaultModulePath, temp, exe, cancellationToken);
+                        File.Move(exe, target, overwrite: options.Overwrite);
+                    }
+                    finally
+                    {
+                        TryDelete(exe);
+                        TryDelete(temp);
+                    }
+                    result.ArchivePath = target;
+                }
+                else if (options.VolumeSizeBytes > 0)
                 {
                     result.ArchivePath = ArchiveVolumeWriter.Split(temp, target, options.VolumeSizeBytes, cancellationToken);
                     TryDelete(temp);

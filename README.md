@@ -23,6 +23,7 @@ that [Integra](https://github.com/stephenstirling/integra) installs and updates.
 | Zstandard, Brotli, LZ4, ZPAQ, WIM, VHD, DMG, SquashFS, CPIO, RPM, DEB, MSI, CBZ/CBR/CB7 | Planned (CAB and Zstandard are already recognised and reported as "not supported yet") |
 | Creating ZIP, ZIPX (LZMA), 7z, TAR, TAR.GZ, TAR.BZ2 | Yes (Add button, or drop files on the window) |
 | Passwords on new ZIP and 7z archives (AES-256; a 7z also hides its file names) | Yes |
+| Self-extracting 7z archives (.exe that asks where to unpack, using 7-Zip's own extractor) | Yes (New archive › 7Z › Self-extracting) |
 | Creating Zstandard, creating split archives | Planned |
 | Creating RAR5 | Yes, using the user's installed RARLAB `rar.exe`; Arca does not redistribute the proprietary compressor |
 

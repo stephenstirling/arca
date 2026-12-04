@@ -9,3 +9,6 @@ obj/
 *.snk
 Arca-signing*
 *password*.txt
+
+# Fetched from the official 7-Zip installer by tools/Get-7ZipSfx.ps1
+third-party/7-Zip/7z.sfx

@@ -33,5 +33,11 @@
           Link="7-Zip\%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />
+    <!-- 7-Zip's extractor for self-extracting archives. Not in git: tools/Get-7ZipSfx.ps1 fetches it from the official
+         installer (the builds run it). Without it Arca still builds and says it can't make self-extracting archives. -->
+    <None Include="..\..\third-party\7-Zip\7z.sfx" Condition="Exists('..\..\third-party\7-Zip\7z.sfx')"
+          Link="7-Zip\7z.sfx"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
