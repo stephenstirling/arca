@@ -42,12 +42,17 @@ internal static class Integra
     }
 
     /// <summary>Starts Integra. False when it isn't installed or wouldn't start.</summary>
+    /// <summary>Opens Integra directly on its built-in Updates page, forwarding to the running tray instance if needed.</summary>
     public static bool Open()
     {
         if (ExePath() is not { } exe) return false;
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true });
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe)
+            {
+                Arguments = "--updates",
+                UseShellExecute = true,
+            });
             return true;
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
