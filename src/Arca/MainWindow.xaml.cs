@@ -1479,9 +1479,9 @@ public sealed partial class MainWindow : Window
         var dialog = new ContentDialog
         {
             Title = "Updates",
-            Content = new TextBlock { Text = Integra.UpdatesNote, TextWrapping = TextWrapping.Wrap },
+            Content = new TextBlock { Text = Integra.UpdatesNote + (Integra.ExePath() is null ? "" : "\n\nThe button below opens Integra directly to its Updates page."), TextWrapping = TextWrapping.Wrap },
             CloseButtonText = "Close",
-            PrimaryButtonText = Integra.ExePath() is null ? "" : "Open Integra",
+            PrimaryButtonText = Integra.ExePath() is null ? "" : "Open Integra Updates",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = Root.XamlRoot,
             RequestedTheme = Root.ActualTheme,
