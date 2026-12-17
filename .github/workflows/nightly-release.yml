@@ -1,12 +1,10 @@
 name: Nightly release
 
-# Each night, when main has changed since the newest release tag, tag the next patch version (v0.4.0 -> v0.4.1)
+# Run by hand only (Actions tab, "Run workflow"), after the owner says go: when main has changed since the newest release tag, tag the next patch version (v0.4.0 -> v0.4.1)
 # and run release.yml on it, so Integra offers the update. Merges in one day become one release.
-# Run it from the Actions tab to release now. A tag pushed with the workflow's own token doesn't start other
+# There is no schedule: releases never happen on their own. A tag pushed with the workflow's own token doesn't start other
 # workflows, so release.yml is started explicitly (workflow_dispatch on the tag), which it treats like a tag push.
 on:
-  schedule:
-    - cron: '17 7 * * *'   # 07:17 UTC: 2:17 AM in New York
   workflow_dispatch:
 
 permissions:
