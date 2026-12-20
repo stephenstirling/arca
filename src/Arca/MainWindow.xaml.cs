@@ -508,6 +508,36 @@ public sealed partial class MainWindow : Window
         }
         UpdatePasswordHint();
         if (preferredFormatIndex != 0) formatBox.SelectedIndex = preferredFormatIndex;
+
+        // Presets fill in the format and compression; changing either by hand makes it Custom again.
+        var presets = Enum.GetValues<CreatePreset>();
+        var presetBox = new ComboBox { Header = "Preset", ItemsSource = presets.Select(CreatePresets.DisplayName).ToList(), SelectedIndex = 0, MinWidth = 170 };
+        var presetHint = new TextBlock { Text = CreatePresets.Hint(CreatePreset.Custom), TextWrapping = TextWrapping.Wrap, Opacity = 0.75 };
+        bool applyingPreset = false;
+        presetBox.SelectionChanged += (_, _) =>
+        {
+            var preset = presets[Math.Max(0, presetBox.SelectedIndex)];
+            presetHint.Text = CreatePresets.Hint(preset);
+            if (CreatePresets.Settings(preset) is not { } settings) return;
+            applyingPreset = true;
+            try
+            {
+                sfxBox.IsChecked = false;      // a preset makes one ordinary archive
+                volumeSizeBox.Text = "";
+                formatBox.SelectedIndex = Array.IndexOf(CreateFormats, settings.Format);
+                levelBox.SelectedIndex = Array.IndexOf(PackLevels, settings.Level);
+                if (preset == CreatePreset.Backup)
+                    nameBox.Text = CreatePresets.WithDate(StripArchiveExtension(nameBox.Text.Trim()), DateTime.Now) + TargetExtension(settings.Format);
+            }
+            finally
+            {
+                applyingPreset = false;
+            }
+        };
+        void BackToCustom() { if (!applyingPreset) presetBox.SelectedIndex = 0; }
+        formatBox.SelectionChanged += (_, _) => BackToCustom();
+        levelBox.SelectionChanged += (_, _) => BackToCustom();
+        sfxBox.Checked += (_, _) => BackToCustom();
         changeButton.Click += async (_, _) =>
         {
             var picked = await PickFolderAsync();
@@ -533,6 +563,8 @@ public sealed partial class MainWindow : Window
 
         var panel = new StackPanel { Spacing = 14, MinWidth = 420 };
         panel.Children.Add(summary);
+        panel.Children.Add(presetBox);
+        panel.Children.Add(presetHint);
         panel.Children.Add(nameBox);
         panel.Children.Add(options);
         panel.Children.Add(sfxBox);
@@ -626,6 +658,7 @@ public sealed partial class MainWindow : Window
             RarRecoveryRecordPercent = int.TryParse(rarRecoveryBox.Text, out var recoveryPercent) ? recoveryPercent : 5,
             SelfExtracting = sfxBox.IsChecked == true,
         };
+        var chosenPreset = presets[Math.Max(0, presetBox.SelectedIndex)];
         var archiveName = Path.GetFileName(target);
 
         HideMessage();
@@ -685,6 +718,46 @@ public sealed partial class MainWindow : Window
         catch (IOException) { }
         var volumeSummary = volumeCount > 1 ? $" across {volumeCount:N0} volumes" : "";
         var message = $"{result.FilesAdded:N0} {Plural(result.FilesAdded, "file")} ({ArchiveService.FormatBytes(result.BytesAdded)}) packed into {ArchiveService.FormatBytes(size)}{volumeSummary}.";
+
+        // What the preset promised: a size check for email, a read-back check for a backup.
+        string? presetProblem = null;
+        if (CreatePresets.TooBigForEmail(chosenPreset, size))
+            presetProblem = $"At {ArchiveService.FormatBytes(size)} it is probably too big to email: most services stop at about 20 MB. " +
+                "Share it with a OneDrive link instead, or make a 7Z split into parts.";
+        if (CreatePresets.TestsAfterCreating(chosenPreset))
+        {
+            SetBusy("Checking the backup…");
+            try
+            {
+                var check = await Task.Run(() => ArchiveService.Test(result.ArchivePath, createOptions.Password, null, token), token);
+                if (check.AllGood && check.Skipped.Count == 0)
+                    message += $"\nChecked: all {check.FilesOk:N0} {Plural(check.FilesOk, "file")} read back without errors.";
+                else
+                    presetProblem = "The check after making the backup found problems: " +
+                        (check.AbortReason ?? string.Join("; ", check.Failed.Concat(check.Skipped).Take(3).Select(f => $"{f.Path}: {f.Reason}"))) +
+                        ". Don't rely on this backup; make it again, ideally on another drive.";
+            }
+            catch (OperationCanceledException)
+            {
+                message += "\nThe check of the backup was cancelled: use Test to check it later.";
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                presetProblem = "The backup was made, but checking it failed: " + ex.Message;
+            }
+            finally
+            {
+                SetBusy(null);
+            }
+        }
+        if (presetProblem is not null && result.Skipped.Count == 0)
+        {
+            ShowMessage(InfoBarSeverity.Warning, "Created " + archiveName + ", but check this", message + "\n" + presetProblem);
+            OperationNotifications.Show("Archive created with a warning", presetProblem);
+            return;
+        }
+        if (presetProblem is not null) message += "\n" + presetProblem;
+
         if (result.Skipped.Count > 0)
         {
             var examples = string.Join("\n", result.Skipped.Take(5).Select(s => $"• {s.Path}: {s.Reason}"));

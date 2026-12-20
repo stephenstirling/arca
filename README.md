@@ -9,6 +9,9 @@ that [Integra](https://github.com/stephenstirling/integra) installs and updates.
   Output is counted as it is written, so a zip bomb stops at a size or compression-ratio limit instead of filling the disk.
 - **Keeps the "downloaded from the internet" mark** (Mark-of-the-Web) on extracted files, so SmartScreen and Office still check them.
 - **Smart extract.** Several top-level items go into a folder named after the archive; a single folder is left as it is.
+- **Presets in New archive.** **Email-friendly** makes a ZIP anyone can open and warns if it is over 20 MB.
+  **Maximum compression** makes the smallest 7Z. **Backup** makes a 7Z with today's date in its name, then reads every
+  file back to check it.
 - **Edit a file inside an archive.** Open it from the list, change it in its usual app and save: Arca notices and offers
   to put it back into the archive (ZIP, 7z and TAR). Closing the archive or Arca with changes not yet saved into it asks first.
 
@@ -55,15 +58,14 @@ Arca can also build a local, incremental SQLite catalog of archive contents for 
 
 Already in Arca, from the original WinRAR / 7-Zip gap list: an image viewer for photos inside an archive, the
 right-click menu in File Explorer, a Microsoft Defender scan of an archive, taskbar progress, split 7z archives,
-recovering readable files from a damaged archive, comparing two archives, and Zstandard. File Explorer previews and thumbnails of
+recovering readable files from a damaged archive, comparing two archives, Zstandard, and presets in New archive. File Explorer previews and thumbnails of
 archives are built too, but Windows only loads them where Arca's certificate is trusted (see Windows 11 Explorer, above).
 
 Still to do:
 
-1. Presets in the New archive dialog (email-friendly, maximum compression, backup)
-2. File Explorer previews and thumbnails without a trusted certificate
-3. A background queue, so several jobs can wait their turn
-4. Open archives on OneDrive, a network share or WebDAV without downloading the whole file first
+1. File Explorer previews and thumbnails without a trusted certificate
+2. A background queue, so several jobs can wait their turn
+3. Open archives on OneDrive, a network share or WebDAV without downloading the whole file first
 
 ## Download
 
