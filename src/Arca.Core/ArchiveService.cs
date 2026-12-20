@@ -315,12 +315,22 @@ public static class ArchiveService
 
     /// <summary>
     /// Calls <paramref name="handle"/> for each entry in archive order until it returns false. Returns whether the
-    /// archive is solid. GZip, BZip2 and XZ are read as a stream, which is also what finds the TAR inside a .tar.gz
+    /// archive is solid. GZip, BZip2, XZ and Zstandard are read as a stream, which is also what finds the TAR inside a .tar.gz
     /// (opened as an archive, it would look like one big .tar file).
     /// </summary>
     private static bool Walk(VolumeSet set, ArchiveFormat format, ReaderOptions readerOptions, Func<IEntry, Func<Stream>, bool> handle)
     {
-        if (format is ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz or ArchiveFormat.Ace)
+        if (format == ArchiveFormat.Zstd && !Zstandard.HoldsTar(() => OpenWhole(set), set.BaseName))
+        {
+            // A plain .zst: one file, named after the archive, the way a plain .gz is.
+            long declared;
+            using (var header = OpenWhole(set)) declared = Zstandard.DeclaredSize(header);
+            var modified = File.GetLastWriteTime(set.OpenPath);
+            handle(new Zstandard.SingleFileEntry("", declared, modified), () => Zstandard.Decompress(OpenWhole(set)));
+            return false;
+        }
+
+        if (format is ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz or ArchiveFormat.Zstd or ArchiveFormat.Ace)
         {
             using var stream = OpenWhole(set);
             using var streamReader = ReaderFactory.OpenReader(stream, readerOptions);

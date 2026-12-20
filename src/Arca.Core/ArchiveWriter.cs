@@ -15,6 +15,10 @@ public enum CreateFormat
     TarBz2,
     SevenZip,
     Rar,
+    /// <summary>A TAR compressed with Zstandard (.tar.zst).</summary>
+    TarZst,
+    /// <summary>One file compressed with Zstandard (.zst); there is no room for a second file or a folder.</summary>
+    Zst,
 }
 
 public enum PackLevel
@@ -78,6 +82,8 @@ public static class ArchiveWriter
         CreateFormat.Tar => ".tar",
         CreateFormat.TarGz => ".tar.gz",
         CreateFormat.TarBz2 => ".tar.bz2",
+        CreateFormat.TarZst => ".tar.zst",
+        CreateFormat.Zst => ".zst",
         CreateFormat.SevenZip => ".7z",
         CreateFormat.Zipx => ".zipx",
         CreateFormat.Rar => ".rar",
@@ -89,6 +95,8 @@ public static class ArchiveWriter
         CreateFormat.Tar => "TAR",
         CreateFormat.TarGz => "TAR.GZ",
         CreateFormat.TarBz2 => "TAR.BZ2",
+        CreateFormat.TarZst => "TAR.ZST",
+        CreateFormat.Zst => "ZST (one file)",
         CreateFormat.SevenZip => "7Z",
         CreateFormat.Zipx => "ZIPX (LZMA)",
         CreateFormat.Rar => "RAR5",
@@ -108,7 +116,10 @@ public static class ArchiveWriter
         if (sources.Count == 1)
         {
             var only = Path.TrimEndingDirectorySeparator(sources[0]);
-            stem = Directory.Exists(only) ? Path.GetFileName(only) : Path.GetFileNameWithoutExtension(only);
+            // A .zst keeps no name inside, so "notes.txt.zst" is what tells Arca (and zstd) to unpack "notes.txt".
+            stem = Directory.Exists(only) ? Path.GetFileName(only)
+                : format == CreateFormat.Zst ? Path.GetFileName(only)
+                : Path.GetFileNameWithoutExtension(only);
         }
         else
         {
@@ -155,6 +166,8 @@ public static class ArchiveWriter
             throw new IOException($"There is a folder called {Path.GetFileName(target)} there.");
 
         var plan = Plan(sources, target, cancellationToken, out var skipped);
+        if (options.Format == CreateFormat.Zst && (plan.Count != 1 || sources.Count != 1 || !File.Exists(sources[0])))
+            throw new ArgumentException("A .zst holds one file. For several files or a folder, choose TAR.ZST.", nameof(options));
         var result = new CreateResult { ArchivePath = target };
         result.Skipped.AddRange(skipped);
 
@@ -201,8 +214,33 @@ public static class ArchiveWriter
                 return result;
             }
 
+            if (options.Format == CreateFormat.Zst)
+            {
+                var (file, entryName) = plan[0];
+                var info = new FileInfo(file);
+                using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var compressed = Zstandard.Compress(output, options.Level, input.Length))
+                {
+                    var buffer = new byte[81920];
+                    int n;
+                    while ((n = input.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        compressed.Write(buffer, 0, n);
+                    }
+                }
+                result.FilesAdded = 1;
+                result.BytesAdded = info.Length;
+                progress?.Report(new ExtractProgress(entryName, 1, info.Length));
+                // (A file that changed size while being read makes Zstandard refuse to finish: the error stops the run.)
+                File.Move(temp, target, overwrite: options.Overwrite);
+                return result;
+            }
+
             using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            using (var writer = OpenWriter(output, options))
+            using (var zstd = options.Format == CreateFormat.TarZst ? Zstandard.Compress(output, options.Level) : null)
+            using (var writer = OpenWriter(zstd ?? output, options))
             {
                 foreach (var (file, entryName) in plan)
                 {
@@ -364,9 +402,10 @@ public static class ArchiveWriter
         {
             CreateFormat.TarGz => CompressionType.GZip,
             CreateFormat.TarBz2 => CompressionType.BZip2,
-            _ => CompressionType.None,
+            _ => CompressionType.None,   // TAR.ZST: the caller has wrapped the output in Zstandard already
         };
-        return new TarWriter(output, new TarWriterOptions(compression, finalizeArchiveOnClose: true));
+        // Leave the Zstandard stream open: it is closed after the TAR's end, which finishes the compressed file.
+        return new TarWriter(output, new TarWriterOptions(compression, finalizeArchiveOnClose: true) { LeaveStreamOpen = options.Format == CreateFormat.TarZst });
     }
 
     private static void TryDelete(string path)
