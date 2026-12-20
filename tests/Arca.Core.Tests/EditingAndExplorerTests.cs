@@ -108,7 +108,7 @@ public sealed class EditingAndExplorerTests : IDisposable
         var plan = FileAssociations.ContextMenuPlan(exe);
         Assert.Contains(plan, e => e.Key.EndsWith(@"\.zip\shell\Arca\shell\1ExtractHere\command") && e.Value == $"\"{exe}\" e \"%1\"");
         Assert.Contains(plan, e => e.Key.EndsWith(@"\.7z\shell\Arca\shell\2ExtractTo\command") && e.Value == $"\"{exe}\" x \"%1\"");
-        Assert.Contains(plan, e => e.Key == @"Software\Classes\Directory\shell\ArcaAdd\command" && e.Value == $"\"{exe}\" a \"%1\"");
+        Assert.Contains(plan, e => e.Key == @"Software\Classes\Directory\shell\ArcaCompress\shell\1Add\command" && e.Value == $"\"{exe}\" a \"%1\"");
         Assert.All(plan, e => Assert.True(FileAssociations.ContextMenuKeys.Any(k => e.Key.StartsWith(k)), e.Key));
     }
 

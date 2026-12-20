@@ -4,7 +4,11 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace Arca;
 
-/// <summary>Registers Arca's sparse identity package so Windows 11 can load its IExplorerCommand extension.</summary>
+/// <summary>
+/// Registers Arca's sparse identity package so Windows 11 can load its IExplorerCommand extension. Windows only accepts
+/// the package when the user's PC trusts Arca's self-made certificate. Arca no longer asks anyone to do that: by default
+/// its commands are in the classic menu ("Show more options"). Where the certificate is already trusted, this still runs.
+/// </summary>
 internal static class SparsePackage
 {
     private const string PackageName = "StephenStirling.Arca";
@@ -44,7 +48,7 @@ internal static class SparsePackage
         if (!File.Exists(package)) return false;
         if (!IsSigningCertificateTrusted())
         {
-            Log("The Windows 11 context menu is not registered. Trust Arca-signing.cer in Current User > Trusted People after verifying its thumbprint.");
+            Log("Arca's commands are under \"Show more options\" (the modern Windows 11 menu needs a trusted certificate, which Arca doesn't ask for).");
             return false;
         }
         var external = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);

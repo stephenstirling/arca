@@ -32,11 +32,15 @@ archives are created with 7-Zip's own `7za.exe` (LGPL), which ships beside Arca;
 
 ## Windows 11 Explorer
 
-Arca adds a modern Windows 11 Explorer menu for archive files, with extraction and open commands. For ordinary files
-and folders it offers **Create archive**, **Create ZIP**, and **Create 7z**. **Search this name in Porta** sends the
-selected item's name to Porta's local search interface when Porta is installed. Porta then searches its existing
-apps, games, Windows tools, recent files, Ocula people index and configured web/Wikipedia results. The search hand-off
-uses a per-user URI registration; Arca does not need to know where Porta is installed.
+Arca adds its commands to File Explorer's right-click menu, under **Show more options** (or Shift + right-click).
+On archive files an **Arca** submenu offers **Extract here**, **Extract to a folder** and **Open in Arca**. On any file or
+folder, **Compress with Arca** offers **Add to archive…**, **Create ZIP** and **Create 7z**. When Porta is installed,
+**Search this name in Porta** sends the item's name to Porta's local search. Porta then searches its existing apps,
+games, Windows tools, recent files, Ocula people index and configured web/Wikipedia results. The search hand-off uses
+Porta's per-user link registration, so Arca does not need to know where Porta is installed.
+
+Nothing has to be trusted or installed for this. Windows 11's newer, shorter menu only accepts apps signed with a
+certificate the PC trusts, and Arca's certificate is self-made (no paid signing), so Arca doesn't ask for that.
 
 **Drop files onto an archive** in File Explorer (a .zip, .7z or .tar) and Arca opens it and adds them, asking first
 about any it would replace. This is part of Arca's Explorer integration (the "Show Arca in File Explorer's right-click
@@ -64,12 +68,9 @@ Stirling) and its thumbprint is:
 
 `1F9679C588ECBC69AAD04C296DF662759C6ADC48`
 
-Windows will say the certificate is not trusted until you choose to trust it. The public certificate (**Arca-signing.cer**)
-is included in each release. To enable the modern Windows 11 File Explorer menu, first verify its thumbprint above, then
-install it for **Current User** and place it in **Trusted People** (right-click the certificate, choose **Install Certificate**,
-select **Current User**, then **Place all certificates in the following store** > **Trusted People**). Restart Arca afterward.
-This is optional: Arca continues to work without this trust decision, but Windows will not register its modern context-menu
-extension until the certificate is trusted.
+Windows will say the certificate is not trusted; that is expected for a self-made certificate, and checking the
+thumbprint is how you know the file is Arca's. You don't need to install or trust the certificate (**Arca-signing.cer**,
+included in each release) for anything.
 
 ## For Integra
 
