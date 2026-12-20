@@ -1,7 +1,7 @@
 # Arca
 
 A modern archive manager for Windows 11: a cleaner alternative to WinRAR and 7-Zip, and part of the Stirling suite
-that [Integra](https://github.com/stephenstirling/integra) installs and updates. *"Arca" is a working name.*
+that [Integra](https://github.com/stephenstirling/integra) installs and updates.
 
 - **No account, no telemetry, no network calls.**
 - **Safe by default.** Every name inside an archive is checked before anything is written: `../` climbs, absolute
@@ -14,20 +14,21 @@ that [Integra](https://github.com/stephenstirling/integra) installs and updates.
 
 ## Formats
 
-| | Status in this scaffold |
+| | Status |
 |---|---|
 | ZIP and ZIPX, 7z, RAR/RAR5, ACE, TAR (+ gz, bz2, xz) | Read and extract; ZIPX uses the ZIP reader; ACE is legacy reader-only |
 | ISO 9660 (including Joliet/Rock Ridge) and UDF disc images | Read, browse, test and extract; read-only; no per-file CRC is available from the filesystem |
 | Microsoft Cabinet (CAB) | Read, browse, test and extract; stored, MSZIP, Quantum and LZX codecs through bundled 7-Zip; linked cabinets when all volumes are available |
 | Multi-part archives: `.part1.rar` / `.rar` + `.r00`, `.7z.001` (any split), `.z01` + `.zip` | Read and extract, opened from any part |
-| Zstandard, Brotli, LZ4, ZPAQ, WIM, VHD, DMG, SquashFS, CPIO, RPM, DEB, MSI, CBZ/CBR/CB7 | Planned (CAB and Zstandard are already recognised and reported as "not supported yet") |
+| Zstandard, Brotli, LZ4, ZPAQ, WIM, VHD, DMG, SquashFS, CPIO, RPM, DEB, MSI, CBZ/CBR/CB7 | Planned (Zstandard is already recognised and reported as "not supported yet") |
 | Creating ZIP, ZIPX (LZMA), 7z, TAR, TAR.GZ, TAR.BZ2 | Yes (Add button, or drop files on the window) |
 | Passwords on new ZIP and 7z archives (AES-256; a 7z also hides its file names) | Yes |
 | Self-extracting 7z archives (.exe that asks where to unpack, using 7-Zip's own extractor) | Yes (New archive › 7Z › Self-extracting) |
-| Creating Zstandard, creating split archives | Planned |
+| Split archives (7z in parts of a chosen size: .7z.001, .7z.002, …) | Yes (New archive › 7Z › Split into volumes) |
+| Creating Zstandard | Planned |
 | Creating RAR5 | Yes, using the user's installed RARLAB `rar.exe`; Arca does not redistribute the proprietary compressor |
 
-RAR is read with SharpCompress's own reader, so no RARLAB UnRAR source is involved. RAR5 creation invokes the user's installed RARLAB `rar.exe`; users must comply with RARLAB's WinRAR/RAR licence terms. Arca does not bundle or modify that executable. Initial RAR creation supports compression levels, solid mode and recovery records; password encryption and RAR multi-volume creation are not included in this first increment. RAR5 creation invokes the user's installed RARLAB `rar.exe`; the user must comply with RARLAB's WinRAR/RAR licence terms. Arca does not bundle or modify that executable. ACE is read with SharpCompress's reader too; it is reader-only and triggers a legacy-format warning. ZIPX is the ZIP container with extended compression methods, so Arca opens it through its ZIP reader and creates it with LZMA compression. It reads the ZIPX codecs SharpCompress 0.50.12 supports; WinZip-specific JPEG, MP3 and WavPack methods are not promised. 7z and password-protected
+RAR is read with SharpCompress's own reader, so no RARLAB UnRAR source is involved. RAR5 creation invokes the user's installed RARLAB `rar.exe`; users must comply with RARLAB's WinRAR/RAR licence terms. Arca does not bundle or modify that executable. Initial RAR creation supports compression levels, solid mode and recovery records; password encryption and RAR multi-volume creation are not included in this first increment. ACE is read with SharpCompress's reader too; it is reader-only and triggers a legacy-format warning. ZIPX is the ZIP container with extended compression methods, so Arca opens it through its ZIP reader and creates it with LZMA compression. It reads the ZIPX codecs SharpCompress 0.50.12 supports; WinZip-specific JPEG, MP3 and WavPack methods are not promised. 7z and password-protected
 archives are created with 7-Zip's own `7za.exe` (LGPL), which ships beside Arca; see `third-party/7-Zip/README.md`.
 
 ## Windows 11 Explorer
@@ -49,13 +50,20 @@ keeps Windows' behaviour.
 
 Arca can also build a local, incremental SQLite catalog of archive contents for external search providers. Run `Arca.exe --index-archives <catalog.db> <directory> [directory...]` to scan roots, update changed archives, and remove stale entries. The catalog API is documented in [Incremental archive catalog](docs/incremental-archive-catalog.md). Without a command line: **Options › Search inside archives…** chooses the folders and has **Update now**; Arca then keeps `%LOCALAPPDATA%\Arca\catalog.db` (where Porta's search looks) up to date when it starts, at most every 6 hours.
 
-## Roadmap (from the WinRAR / 7-Zip gap list)
+## Roadmap
 
-1. Preview files inside an archive without extracting; thumbnail grid for photo archives (pairs with Ocula)
-2. Windows 11 context-menu entry, Defender scan before extraction
-3. Background queue with taskbar progress; presets (email-friendly, max compression, backup)
-4. Create split archives, repair damaged archives, compare two archives
-5. Open from OneDrive / SMB / WebDAV without a full download
+Already in Arca, from the original WinRAR / 7-Zip gap list: an image viewer for photos inside an archive, the
+right-click menu in File Explorer, a Microsoft Defender scan of an archive, taskbar progress, split 7z archives,
+recovering readable files from a damaged archive, and comparing two archives. File Explorer previews and thumbnails of
+archives are built too, but Windows only loads them where Arca's certificate is trusted (see Windows 11 Explorer, above).
+
+Still to do:
+
+1. Zstandard (.zst, .tar.zst)
+2. Presets in the New archive dialog (email-friendly, maximum compression, backup)
+3. File Explorer previews and thumbnails without a trusted certificate
+4. A background queue, so several jobs can wait their turn
+5. Open archives on OneDrive, a network share or WebDAV without downloading the whole file first
 
 ## Download
 
@@ -82,7 +90,7 @@ and above; a release whose signature doesn't match is refused.
 
 ## Build
 
-Needs the .NET 8 SDK and Visual Studio C++ build tools (x64). `dotnet test tests/Arca.Core.Tests` runs the core tests on any OS;
+Needs the .NET 10 SDK and Visual Studio C++ build tools (x64). `dotnet test tests/Arca.Core.Tests` runs the core tests on any OS;
 `dotnet build src/Arca -c Debug` builds the app (Windows only). The signed release also builds a sparse MSIX identity package
 for the Windows 11 context menu using the Windows SDK `makeappx.exe` and `signtool.exe`.
 

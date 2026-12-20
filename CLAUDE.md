@@ -1,17 +1,18 @@
 # Arca
 
 Free Windows 11 archive manager by Stephen Stirling: a modern alternative to WinRAR and 7-Zip.
-WinUI 3 on the Windows App SDK, .NET 8, runs unpackaged (plain .exe). Part of the suite that
-Integra installs and updates (Ocula, Capta, Porta, Scripta, Integra). "Arca" is a working name.
+WinUI 3 on the Windows App SDK, .NET 10, runs unpackaged (plain .exe). Part of the suite that
+Integra installs and updates (Ocula, Capta, Porta, Scripta, Integra).
 
 ## Build and run
 
-Needs only the .NET 8 SDK (`winget install Microsoft.DotNet.SDK.8`). Visual Studio is not required.
+The app and tests need only the .NET 10 SDK (`winget install Microsoft.DotNet.SDK.10`). The File Explorer extension
+(`src/Arca.Shell`, C++) also needs the Visual Studio C++ build tools; `.github/workflows/build.yml` shows how it is built.
 
 ```
 dotnet test tests/Arca.Core.Tests
 dotnet build src/Arca -c Debug
-src\Arca\bin\x64\Debug\net8.0-windows10.0.19041.0\win-x64\Arca.exe  [archive file]
+src\Arca\bin\Debug\net10.0-windows10.0.19041.0\win-x64\Arca.exe  [archive file]
 ```
 
 ## Layout
