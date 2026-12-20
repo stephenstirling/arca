@@ -11,6 +11,8 @@ internal static class Cli
 {
     public static int? TryRun(string[] args)
     {
+        if (args.Length == 2 && args[0].Equals(PortaSearch.Switch, StringComparison.OrdinalIgnoreCase))
+            return SearchInPorta(args[1]);
         if (args.Length > 0 && args[0].Equals("--search-index", StringComparison.OrdinalIgnoreCase))
             return SearchIndex(args);
         if (args.Length > 0 && args[0].Equals("--index-archives", StringComparison.OrdinalIgnoreCase))
@@ -142,6 +144,22 @@ internal static class Cli
         finally
         {
             foreach (var p in others) p.Dispose();
+        }
+    }
+
+    /// <summary>File Explorer's classic menu, "Search this name in Porta": opens the same link as the modern menu.</summary>
+    private static int SearchInPorta(string path)
+    {
+        var uri = PortaSearch.UriFor(PortaSearch.TermFor(path, Directory.Exists(path)));
+        if (uri is null) return 2;
+        try
+        {
+            using var _ = Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+            return 0;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return 1;   // Porta was uninstalled since Arca last started; the entry goes at the next start.
         }
     }
 

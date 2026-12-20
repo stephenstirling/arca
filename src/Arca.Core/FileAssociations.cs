@@ -61,10 +61,12 @@ public static class FileAssociations
 
     /// <summary>
     /// The right-click menu entries in File Explorer, which run Arca with a verb and one path (Explorer starts one
-    /// Arca per selected item; Arca gathers them into one window). An "Arca" submenu on archives, "Add to archive"
-    /// on every file and folder. On Windows 11 these sit under "Show more options"; they are the fallback while the modern menu (a sparse package) can't be registered.
+    /// Arca per selected item; Arca gathers them into one window). An "Arca" submenu on archives, a "Compress with Arca"
+    /// submenu (Add to archive, Create ZIP, Create 7z) on every file and folder and, when Porta is installed, "Search this
+    /// name in Porta": the same commands as the modern menu. On Windows 11 these sit under "Show more options". They need no certificate
+    /// trust, so they are what everyone gets by default.
     /// </summary>
-    public static IReadOnlyList<RegistryEntry> ContextMenuPlan(string exePath)
+    public static IReadOnlyList<RegistryEntry> ContextMenuPlan(string exePath, bool portaInstalled = false)
     {
         string icon = $"\"{exePath}\",0";
         string Run(string verb) => $"\"{exePath}\" {verb} \"%1\"";
@@ -80,8 +82,24 @@ public static class FileAssociations
             AddVerb(menu + @"\shell\2ExtractTo", "Extract to a folder", Run("x"));
             AddVerb(menu + @"\shell\3Open", "Open in Arca", $"\"{exePath}\" \"%1\"", multi: false);
         }
-        AddVerb(AddToArchiveKeys[0], "Add to archive with Arca…", Run("a"));
-        AddVerb(AddToArchiveKeys[1], "Add to archive with Arca…", Run("a"));
+        foreach (var menu in CompressMenuKeys)
+        {
+            entries.Add(new(menu, "MUIVerb", "Compress with Arca"));
+            entries.Add(new(menu, "Icon", icon));
+            entries.Add(new(menu, "SubCommands", ""));
+            AddVerb(menu + @"\shell\1Add", "Add to archive…", Run("a"));
+            AddVerb(menu + @"\shell\2Zip", "Create ZIP", Run("zip"));
+            AddVerb(menu + @"\shell\37z", "Create 7z", Run("7z"));
+        }
+        if (portaInstalled)
+        {
+            foreach (var key in PortaSearchKeys)
+            {
+                AddVerb(key, "Search this name in Porta", $"\"{exePath}\" {PortaSearch.Switch} \"%1\"", multi: false);
+                // One name to search for: Explorer hides it for a multi-selection.
+                entries.Add(new(key, "MultiSelectModel", "Single"));
+            }
+        }
         return entries;
 
         void AddVerb(string key, string text, string command, bool multi = true)
@@ -131,7 +149,7 @@ public static class FileAssociations
 
     /// <summary>Registry keys of the registry-based context menu, removed once the modern menu is registered.</summary>
     public static IReadOnlyList<string> LegacyContextMenuKeys =>
-        [.. Extensions.Select(ArchiveMenuKey), .. AddToArchiveKeys];
+        [.. Extensions.Select(ArchiveMenuKey), .. CompressMenuKeys, .. PortaSearchKeys, .. ObsoleteContextMenuKeys];
 
     public static IReadOnlyList<string> ContextMenuKeys =>
         [.. LegacyContextMenuKeys, .. DropHandlerKeys, ShellExecutableKey];
@@ -139,7 +157,21 @@ public static class FileAssociations
     /// <summary>SystemFileAssociations, so the submenu shows whichever program the person made the default for that type.</summary>
     private static string ArchiveMenuKey(string extension) => $@"Software\Classes\SystemFileAssociations\{extension}\shell\Arca";
 
-    private static readonly string[] AddToArchiveKeys =
+    /// <summary>The "Compress with Arca" submenu on every file and folder.</summary>
+    private static readonly string[] CompressMenuKeys =
+    [
+        @"Software\Classes\*\shell\ArcaCompress",
+        @"Software\Classes\Directory\shell\ArcaCompress",
+    ];
+
+    private static readonly string[] PortaSearchKeys =
+    [
+        @"Software\Classes\*\shell\ArcaPorta",
+        @"Software\Classes\Directory\shell\ArcaPorta",
+    ];
+
+    /// <summary>Entries earlier versions wrote (a lone "Add to archive with Arca…"), removed on every start so they don't repeat the submenu.</summary>
+    public static readonly IReadOnlyList<string> ObsoleteContextMenuKeys =
     [
         @"Software\Classes\*\shell\ArcaAdd",
         @"Software\Classes\Directory\shell\ArcaAdd",

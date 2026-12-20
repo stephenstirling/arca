@@ -23,8 +23,8 @@ internal static class Associations
             if (settings.ExplorerMenu)
             {
                 plan.Add(new RegistryEntry(FileAssociations.ShellExecutableKey, "Executable", exe));
-                // The registry menu stays until the modern one is in place, so the right-click menu never disappears
-                // for someone who hasn't trusted the certificate (or runs a build without the identity package).
+                // The registry menu ("Show more options") is the default and needs no certificate trust. Only where someone
+                // already trusted Arca's certificate (as older versions asked) does the modern menu replace it.
                 var alreadyRegistered = SparsePackage.IsRegisteredHere;
                 if (SparsePackage.EnsureRegistered())
                 {
@@ -32,7 +32,16 @@ internal static class Associations
                 }
                 else
                 {
-                    plan.AddRange(FileAssociations.ContextMenuPlan(exe));
+                    bool porta;
+                    using (var protocol = Registry.CurrentUser.OpenSubKey(PortaSearch.ProtocolKey)) porta = protocol is not null;
+                    plan.AddRange(FileAssociations.ContextMenuPlan(exe, porta));
+                    // Take away what this start doesn't write: an older version's entries, Porta's search once Porta is gone.
+                    var current = plan.Select(e => e.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    foreach (var key in FileAssociations.LegacyContextMenuKeys.Where(k => !current.Any(c => c.StartsWith(k, StringComparison.OrdinalIgnoreCase))))
+                    {
+                        using (var existing = Registry.CurrentUser.OpenSubKey(key)) changed |= existing is not null;
+                        Registry.CurrentUser.DeleteSubKeyTree(key, throwOnMissingSubKey: false);
+                    }
                 }
                 SendToIntegration.Register(exe);
                 // Drop files onto an archive in Explorer to add them (ArcaShell.dll ships beside Arca.exe).
