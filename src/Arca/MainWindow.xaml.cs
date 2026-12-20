@@ -409,7 +409,7 @@ public sealed partial class MainWindow : Window
         if (folder is not null) await CreateArchiveAsync(new List<string> { folder });
     }
 
-    private static readonly CreateFormat[] CreateFormats = { CreateFormat.Zip, CreateFormat.Zipx, CreateFormat.SevenZip, CreateFormat.Rar, CreateFormat.TarGz, CreateFormat.TarBz2, CreateFormat.Tar };
+    private static readonly CreateFormat[] CreateFormats = { CreateFormat.Zip, CreateFormat.Zipx, CreateFormat.SevenZip, CreateFormat.Rar, CreateFormat.TarGz, CreateFormat.TarBz2, CreateFormat.Tar, CreateFormat.TarZst, CreateFormat.Zst };
     private static readonly PackLevel[] PackLevels = { PackLevel.Normal, PackLevel.Maximum, PackLevel.Fast, PackLevel.Store };
 
     /// <summary>Asks for a name, format and place, makes the archive, then opens it.</summary>
@@ -462,6 +462,7 @@ public sealed partial class MainWindow : Window
         var changeButton = new Button { Content = "Change…" };
         var problem = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
 
+        var singleFile = sources.Count == 1 && File.Exists(first) ? first : null;
         string TargetExtension(CreateFormat format) => sfxBox.IsChecked == true ? ".exe" : ArchiveWriter.Extension(format);
 
         void UpdateFormatOptions()
@@ -470,7 +471,14 @@ public sealed partial class MainWindow : Window
             sfxBox.IsEnabled = sfxAvailable && format == CreateFormat.SevenZip;
             if (!sfxBox.IsEnabled) sfxBox.IsChecked = false;
             sfxHint.Opacity = sfxBox.IsEnabled ? 0.75 : 0.4;
-            nameBox.Text = StripArchiveExtension(nameBox.Text.Trim()) + TargetExtension(format);
+            var stem = StripArchiveExtension(nameBox.Text.Trim());
+            // A .zst keeps the file's own extension in its name ("notes.txt.zst"), since that is all it has to go by.
+            if (singleFile is not null)
+            {
+                if (format == CreateFormat.Zst && stem == Path.GetFileNameWithoutExtension(singleFile)) stem = Path.GetFileName(singleFile);
+                else if (format != CreateFormat.Zst && stem == Path.GetFileName(singleFile)) stem = Path.GetFileNameWithoutExtension(singleFile);
+            }
+            nameBox.Text = stem + TargetExtension(format);
             levelBox.IsEnabled = format != CreateFormat.Tar;   // plain TAR isn't compressed
             volumeSizeBox.IsEnabled = format == CreateFormat.SevenZip && sfxBox.IsChecked != true;   // an .exe is one file
             if (!volumeSizeBox.IsEnabled) volumeSizeBox.Text = "";
@@ -489,7 +497,9 @@ public sealed partial class MainWindow : Window
             bool can = ArchiveWriter.SupportsPassword(format);
             passwordBox.IsEnabled = repeatBox.IsEnabled = can;
             passwordHint.Text = !can
-                ? format == CreateFormat.Rar ? "RAR password creation is not enabled yet. This release creates unencrypted RAR5 archives." : "TAR archives cannot have a password. Choose ZIP or 7Z for one."
+                ? format == CreateFormat.Rar ? "RAR password creation is not enabled yet. This release creates unencrypted RAR5 archives."
+                    : format is CreateFormat.TarZst or CreateFormat.Zst ? "Zstandard archives cannot have a password. Choose ZIP or 7Z for one."
+                    : "TAR archives cannot have a password. Choose ZIP or 7Z for one."
                 : passwordBox.Password.Length == 0
                     ? "Leave empty for no password."
                     : format == CreateFormat.SevenZip
@@ -555,6 +565,13 @@ public sealed partial class MainWindow : Window
             if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             {
                 problem.Message = "Give the archive a name without \\ / : * ? \" < > or |.";
+                problem.IsOpen = true;
+                args.Cancel = true;
+                return;
+            }
+            if (format == CreateFormat.Zst && singleFile is null)
+            {
+                problem.Message = "A .zst holds one file. For several files or a folder, choose TAR.ZST.";
                 problem.IsOpen = true;
                 args.Cancel = true;
                 return;
@@ -685,7 +702,7 @@ public sealed partial class MainWindow : Window
 
     private static string StripArchiveExtension(string name)
     {
-        foreach (var ext in new[] { ".tar.gz", ".tar.bz2", ".tgz", ".tar", ".zipx", ".zip", ".7z", ".exe" })
+        foreach (var ext in new[] { ".tar.gz", ".tar.bz2", ".tar.zst", ".tgz", ".tar", ".zst", ".zipx", ".zip", ".7z", ".exe" })
             if (name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) return name[..^ext.Length];
         return name;
     }

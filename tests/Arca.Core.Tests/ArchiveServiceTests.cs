@@ -278,16 +278,6 @@ public sealed class ArchiveServiceTests : IDisposable
     }
 
     [Fact]
-    public void Recognised_but_unsupported_formats_say_so()
-    {
-        var path = Path.Combine(_work, "data.zst");
-        File.WriteAllBytes(path, new byte[] { 0x28, 0xB5, 0x2F, 0xFD, 0, 0, 0, 0 });
-
-        var ex = Assert.Throws<NotSupportedException>(() => ArchiveService.List(path));
-        Assert.Contains("Zstandard", ex.Message);
-    }
-
-    [Fact]
     public void Unique_path_counts_up()
     {
         var first = Path.Combine(_work, "x.txt");

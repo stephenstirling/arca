@@ -20,12 +20,13 @@ that [Integra](https://github.com/stephenstirling/integra) installs and updates.
 | ISO 9660 (including Joliet/Rock Ridge) and UDF disc images | Read, browse, test and extract; read-only; no per-file CRC is available from the filesystem |
 | Microsoft Cabinet (CAB) | Read, browse, test and extract; stored, MSZIP, Quantum and LZX codecs through bundled 7-Zip; linked cabinets when all volumes are available |
 | Multi-part archives: `.part1.rar` / `.rar` + `.r00`, `.7z.001` (any split), `.z01` + `.zip` | Read and extract, opened from any part |
-| Zstandard, Brotli, LZ4, ZPAQ, WIM, VHD, DMG, SquashFS, CPIO, RPM, DEB, MSI, CBZ/CBR/CB7 | Planned (Zstandard is already recognised and reported as "not supported yet") |
+| Zstandard: `.zst` (one compressed file) and `.tar.zst` / `.tzst` | Read, test and extract, with the same safety checks |
+| Brotli, LZ4, ZPAQ, WIM, VHD, DMG, SquashFS, CPIO, RPM, DEB, MSI, CBZ/CBR/CB7 | Planned |
 | Creating ZIP, ZIPX (LZMA), 7z, TAR, TAR.GZ, TAR.BZ2 | Yes (Add button, or drop files on the window) |
 | Passwords on new ZIP and 7z archives (AES-256; a 7z also hides its file names) | Yes |
 | Self-extracting 7z archives (.exe that asks where to unpack, using 7-Zip's own extractor) | Yes (New archive › 7Z › Self-extracting) |
 | Split archives (7z in parts of a chosen size: .7z.001, .7z.002, …) | Yes (New archive › 7Z › Split into volumes) |
-| Creating Zstandard | Planned |
+| Creating TAR.ZST, and ZST from a single file | Yes (New archive › TAR.ZST or ZST) |
 | Creating RAR5 | Yes, using the user's installed RARLAB `rar.exe`; Arca does not redistribute the proprietary compressor |
 
 RAR is read with SharpCompress's own reader, so no RARLAB UnRAR source is involved. RAR5 creation invokes the user's installed RARLAB `rar.exe`; users must comply with RARLAB's WinRAR/RAR licence terms. Arca does not bundle or modify that executable. Initial RAR creation supports compression levels, solid mode and recovery records; password encryption and RAR multi-volume creation are not included in this first increment. ACE is read with SharpCompress's reader too; it is reader-only and triggers a legacy-format warning. ZIPX is the ZIP container with extended compression methods, so Arca opens it through its ZIP reader and creates it with LZMA compression. It reads the ZIPX codecs SharpCompress 0.50.12 supports; WinZip-specific JPEG, MP3 and WavPack methods are not promised. 7z and password-protected
@@ -54,16 +55,15 @@ Arca can also build a local, incremental SQLite catalog of archive contents for 
 
 Already in Arca, from the original WinRAR / 7-Zip gap list: an image viewer for photos inside an archive, the
 right-click menu in File Explorer, a Microsoft Defender scan of an archive, taskbar progress, split 7z archives,
-recovering readable files from a damaged archive, and comparing two archives. File Explorer previews and thumbnails of
+recovering readable files from a damaged archive, comparing two archives, and Zstandard. File Explorer previews and thumbnails of
 archives are built too, but Windows only loads them where Arca's certificate is trusted (see Windows 11 Explorer, above).
 
 Still to do:
 
-1. Zstandard (.zst, .tar.zst)
-2. Presets in the New archive dialog (email-friendly, maximum compression, backup)
-3. File Explorer previews and thumbnails without a trusted certificate
-4. A background queue, so several jobs can wait their turn
-5. Open archives on OneDrive, a network share or WebDAV without downloading the whole file first
+1. Presets in the New archive dialog (email-friendly, maximum compression, backup)
+2. File Explorer previews and thumbnails without a trusted certificate
+3. A background queue, so several jobs can wait their turn
+4. Open archives on OneDrive, a network share or WebDAV without downloading the whole file first
 
 ## Download
 
