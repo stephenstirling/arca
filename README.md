@@ -56,10 +56,11 @@ Arca can also build a local, incremental SQLite catalog of archive contents for 
 
 ## Roadmap
 
-Already in Arca, from the original WinRAR / 7-Zip gap list: an image viewer for photos inside an archive, the
-right-click menu in File Explorer, a Microsoft Defender scan of an archive, taskbar progress, split 7z archives,
-recovering readable files from a damaged archive, comparing two archives, Zstandard, and presets in New archive. File Explorer previews and thumbnails of
-archives are built too, but Windows only loads them where Arca's certificate is trusted (see Windows 11 Explorer, above).
+Already in Arca, from the original WinRAR / 7-Zip gap list: CAB files, Zstandard, an image viewer for photos inside
+an archive, the right-click menu in File Explorer, a Microsoft Defender scan of an archive, taskbar progress, split 7z
+archives, recovering readable files from a damaged archive, comparing two archives, and presets in New archive. File
+Explorer previews and thumbnails of archives are built too, but Windows only loads them where Arca's certificate is
+trusted (see Windows 11 Explorer, above).
 
 Still to do:
 
