@@ -99,4 +99,5 @@ for the Windows 11 context menu using the Windows SDK `makeappx.exe` and `signto
 
 ## Licence
 
-TBD by the owner (the other suite repos' licence is the natural choice).
+MIT. See [LICENSE](LICENSE); a copy ships beside Arca.exe as `LICENSE.txt`. Bundled 7-Zip keeps its own licence
+(`third-party/7-Zip/License.txt`), and so do the libraries Arca uses.
