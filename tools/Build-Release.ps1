@@ -47,6 +47,7 @@ Get-ChildItem $stage -File -Recurse | Where-Object Extension -in '.pdb', '.lib',
 
 $ours = @(Get-ChildItem $stage -File | Where-Object { $_.Name -like 'Arca*.exe' -or $_.Name -like 'Arca*.dll' })
 if (-not ($ours | Where-Object Name -eq 'Arca.exe')) { throw 'Arca.exe was not published.' }
+if (-not (Test-Path (Join-Path $stage 'LICENSE.txt'))) { throw "Arca's LICENSE.txt was not published." }
 
 # 7-Zip's licence allows signing its exe with another's certificate; signing it means every program in the folder is ours or vouched for.
 $sevenZip = Join-Path $stage '7-Zip\7za.exe'

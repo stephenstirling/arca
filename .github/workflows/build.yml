@@ -67,7 +67,7 @@ jobs:
       - name: Check 7-Zip is included
         shell: pwsh
         run: |
-          foreach ($f in '7-Zip/7za.exe', '7-Zip/7z.sfx', '7-Zip/License.txt', 'ArcaShell.dll', 'Arca.Identity.msix') {
+          foreach ($f in '7-Zip/7za.exe', '7-Zip/7z.sfx', '7-Zip/License.txt', 'LICENSE.txt', 'ArcaShell.dll', 'Arca.Identity.msix') {
             if (-not (Test-Path (Join-Path $env:RUNNER_TEMP "arca-build/$f"))) { throw "$f is missing from the build." }
           }
 
