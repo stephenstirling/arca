@@ -139,6 +139,25 @@ public sealed class DamageAndSingleFileTests : IDisposable
     }
 
     [Fact]
+    public void A_file_that_asks_for_gigabytes_of_memory_is_damage_not_a_crash()
+    {
+        // From GHSA-r86r-wrmg-gq6q: 24 bytes that ask SharpCompress for 2 GB.
+        var archive = Save("a.xz", Convert.FromHexString("fd377a585a0000016922de36020021ffffffff07c6934e4c"));
+        var error = Record.Exception(() => Assert.False(ArchiveService.Test(archive).AllGood));
+        Assert.True(error is null or InvalidDataException, error?.ToString());
+    }
+
+    [Fact]
+    public void A_tar_zst_with_a_wrong_checksum_is_not_called_good()
+    {
+        var archive = Path.Combine(_work, "a.tar.zst");
+        ArchiveWriter.Create(archive, [Save("a.txt", new byte[100])], new CreateOptions { Format = CreateFormat.TarZst });
+        Assert.True(ArchiveService.Test(archive).AllGood);
+        File.WriteAllBytes(archive, File.ReadAllBytes(archive)[..^1]);
+        Assert.NotNull(Record.Exception(() => ArchiveService.Test(archive)));
+    }
+
+    [Fact]
     public void A_single_file_bomb_still_stops_at_the_limits()
     {
         var archive = Save("zeros.bin.gz", Gzip(new byte[3_000_000]));
