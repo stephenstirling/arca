@@ -31,15 +31,15 @@ public static class ArchiveService
             if (entries.Count >= limits.MaxEntries) { tooMany = true; return false; }
             var name = EntryName(e, set);
             var unsafeReason = EntryPathGuard.CheckName(name, out _);
-            entries.Add(new ArchiveEntryInfo(name, e.IsDirectory, e.Size, e.CompressedSize, e.IsEncrypted, e.LastModifiedTime, unsafeReason, e.Crc));
+            entries.Add(new ArchiveEntryInfo(name, e.IsDirectory, e.Size, e.CompressedSize, e.IsEncrypted, e.LastModifiedTime, unsafeReason, StoredCrc(e)));
             return true;
-        });
+        }, limits, readsData: false);
 
         if (tooMany)
             warnings.Add(new ArchiveWarning("too-many-entries", $"This archive holds more than {limits.MaxEntries:N0} entries. Only the first {limits.MaxEntries:N0} are shown, and extracting it will stop at that limit."));
 
         if (format == ArchiveFormat.Ace)
-            warnings.Add(new ArchiveWarning("legacy-ace", "ACE is a legacy archive format. Extract only archives from sources you trust; Arca still applies path and extraction-size safety checks."));
+            warnings.Add(new ArchiveWarning("legacy-ace", "ACE is a legacy archive format. Arca can only extract ACE files that were stored without compression, and applies the same safety checks as for other archives."));
 
         var unsafeEntries = entries.Where(e => e.UnsafeReason is not null).ToList();
         if (unsafeEntries.Count > 0)
@@ -172,6 +172,7 @@ public static class ArchiveService
                 // In Overwrite mode this keeps the old file intact if reading, writing, or cancellation fails.
                 temporaryPath = Path.Combine(directory, $".arca-{Guid.NewGuid():N}.tmp");
                 string? abort = null;
+                uint crc = Crc32.Seed;
                 using (var input = open())
                 using (var output = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
@@ -182,6 +183,7 @@ public static class ArchiveService
                         abort = meter.Add(n);
                         if (abort is not null) break;
                         output.Write(buffer, 0, n);
+                        crc = Crc32.Update(crc, buffer.AsSpan(0, n));
                     }
                 }
                 result.BytesWritten = meter.Total;
@@ -191,6 +193,7 @@ public static class ArchiveService
                     result.AbortReason = abort;
                     return false;
                 }
+                if (ChecksumProblem(entry, format, Crc32.Finish(crc)) is { } damage) throw new InvalidDataException(damage);
 
                 if (entry.LastModifiedTime is DateTime modified)
                 {
@@ -211,10 +214,15 @@ public static class ArchiveService
             {
                 throw;
             }
+            catch (StalledArchiveException ex)
+            {
+                result.AbortReason = "Stopped: " + ex.Message;
+                return false;
+            }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 // A damaged or wrong-password entry: skip it, say why, and leave any prior destination untouched.
-                result.Skipped.Add(new SkippedEntry(name, ex.Message));
+                result.Skipped.Add(new SkippedEntry(name, Reason(ex, format)));
             }
             finally
             {
@@ -226,7 +234,7 @@ public static class ArchiveService
             return true;
         }
 
-        WalkAskingForPassword(set, format, options.Password, Handle, passwordIsSuspect: false);
+        WalkAskingForPassword(set, format, options.Password, Handle, limits, passwordIsSuspect: false, cancellationToken: cancellationToken);
         return result;
     }
 
@@ -294,31 +302,63 @@ public static class ArchiveService
                 result.BytesRead = meter.Total;
                 crc = Crc32.Finish(crc);
 
-                if (entry.Crc != 0 && (uint)entry.Crc != crc)
-                    result.Failed.Add(new SkippedEntry(name, $"its checksum doesn't match (stored {(uint)entry.Crc:X8}, read {crc:X8}): the file is damaged"));
+                if (ChecksumProblem(entry, format, crc) is { } damage)
+                    result.Failed.Add(new SkippedEntry(name, damage));
                 else
                     result.FilesOk++;
             }
             catch (OperationCanceledException) { throw; }
+            catch (StalledArchiveException ex)
+            {
+                result.AbortReason = "Stopped: " + ex.Message;
+                return false;
+            }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                result.Failed.Add(new SkippedEntry(name, ex.Message));
+                result.Failed.Add(new SkippedEntry(name, Reason(ex, format)));
             }
 
             progress?.Report(new ExtractProgress(name, result.FilesOk + result.Failed.Count, result.BytesRead));
             return true;
         }
 
-        WalkAskingForPassword(set, format, password, Handle, passwordIsSuspect: false);
+        WalkAskingForPassword(set, format, password, Handle, limits, passwordIsSuspect: false, cancellationToken: cancellationToken);
         return result;
     }
+
+    /// <summary>The CRC-32 the archive stores for a file, or 0 when it has none (or SharpCompress can't say).</summary>
+    private static long StoredCrc(IEntry entry)
+    {
+        try { return entry.Crc; }
+        catch (Exception ex) when (ex is ArgumentNullException or InvalidOperationException) { return 0; }   // an encrypted RAR5 in parts
+    }
+
+    /// <summary>Compares what was read with the stored CRC-32. Null when it matches, or when there is nothing to compare.</summary>
+    private static string? ChecksumProblem(IEntry entry, ArchiveFormat format, uint crc)
+    {
+        // SharpCompress checks every RAR5 file itself. The number it shows Arca isn't always the file's CRC-32: a RAR5
+        // can use BLAKE2 or a keyed checksum instead, and a file split over parts shows only its first part's.
+        if (format == ArchiveFormat.Rar5) return null;
+        if (format == ArchiveFormat.Rar4 && entry.VolumeIndexFirst != entry.VolumeIndexLast) return null;
+
+        var stored = (uint)StoredCrc(entry);
+        if (stored == 0) return null;
+        if (format == ArchiveFormat.Ace) stored = ~stored;   // ACE stores the CRC-32 with every bit reversed
+        return stored == crc ? null : $"its checksum doesn't match (stored {stored:X8}, read {crc:X8}): the file is damaged";
+    }
+
+    private static string Reason(Exception ex, ArchiveFormat format) =>
+        format == ArchiveFormat.Ace && ex.Message.StartsWith("CompressionMethod", StringComparison.Ordinal)
+            ? "it is compressed, and Arca can only extract ACE files stored without compression"
+            : ex.Message;
 
     /// <summary>
     /// Calls <paramref name="handle"/> for each entry in archive order until it returns false. Returns whether the
     /// archive is solid. GZip, BZip2, XZ and Zstandard are read as a stream, which is also what finds the TAR inside a .tar.gz
     /// (opened as an archive, it would look like one big .tar file).
     /// </summary>
-    private static bool Walk(VolumeSet set, ArchiveFormat format, ReaderOptions readerOptions, Func<IEntry, Func<Stream>, bool> handle)
+    private static bool Walk(VolumeSet set, ArchiveFormat format, ReaderOptions readerOptions, Func<IEntry, Func<Stream>, bool> handle,
+        SafetyLimits limits, bool readsData, CancellationToken cancellationToken)
     {
         if (format == ArchiveFormat.Zstd && !Zstandard.HoldsTar(() => OpenWhole(set), set.BaseName))
         {
@@ -330,7 +370,31 @@ public static class ArchiveService
             return false;
         }
 
-        if (format is ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz or ArchiveFormat.Zstd or ArchiveFormat.Ace)
+        if (format is ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz)
+        {
+            Stream Open() => CompressedFile.Decompress(format, OpenWhole(set));
+            if (!CompressedFile.HoldsTar(Open, set.BaseName))
+            {
+                IEntry file;
+                using (var compressed = OpenWhole(set)) file = CompressedFile.SingleFile(format, compressed, File.GetLastWriteTime(set.OpenPath));
+                handle(file, Open);
+                return false;
+            }
+
+            using var data = Open();
+            using var tar = ReaderFactory.OpenReader(data, readerOptions);
+            while (tar.MoveToNextEntry())
+            {
+                if (!handle(tar.Entry, () => tar.OpenEntryStream())) return false;
+            }
+            // Read on past the last file: a download cut short there is only noticed at the end of the compressed data.
+            var rest = new byte[81920];
+            for (int total = 0, n; total < 16 * 1024 * 1024 && (n = data.Read(rest, 0, rest.Length)) > 0; total += n)
+                cancellationToken.ThrowIfCancellationRequested();
+            return false;
+        }
+
+        if (format is ArchiveFormat.Zstd or ArchiveFormat.Ace)
         {
             using var stream = OpenWhole(set);
             using var streamReader = ReaderFactory.OpenReader(stream, readerOptions);
@@ -347,15 +411,11 @@ public static class ArchiveService
         if (set.Kind is VolumeKind.Split or VolumeKind.Single)
         {
             using var stream = OpenWhole(set);
-            using var joined = ArchiveFactory.OpenArchive(stream, readerOptions);
-            Walk(joined, handle);
-            return joined.IsSolid;
+            return Walk(ArchiveFactory.OpenArchive(stream, readerOptions), handle, limits, readsData, cancellationToken);
         }
 
         // RAR volumes and spanned ZIPs: SharpCompress finds the other parts itself from the one it is given.
-        using var archive = ArchiveFactory.OpenArchive(set.OpenPath, readerOptions);
-        Walk(archive, handle);
-        return archive.IsSolid;
+        return Walk(ArchiveFactory.OpenArchive(set.OpenPath, readerOptions), handle, limits, readsData, cancellationToken);
     }
 
     /// <summary>The archive as one stream: the file itself, or all the pieces of a split archive end to end.</summary>
@@ -364,7 +424,7 @@ public static class ArchiveService
         : new FileStream(set.OpenPath, FileMode.Open, FileAccess.Read, FileShare.Read);
 
     /// <summary>
-    /// <see cref="Walk(VolumeSet, ArchiveFormat, ReaderOptions, Func{IEntry, Func{Stream}, bool})"/> for an archive whose
+    /// Goes through the entries for an archive whose
     /// file names may themselves be encrypted (7z made with "encrypt file names", RAR with -hp): nothing can be listed
     /// without the password, so that becomes a <see cref="PasswordRequiredException"/> the caller can ask about.
     /// </summary>
@@ -373,11 +433,12 @@ public static class ArchiveService
     /// the names; while extracting, a full disk would otherwise be reported as a wrong password.
     /// </param>
     private static bool WalkAskingForPassword(
-        VolumeSet set, ArchiveFormat format, string? password, Func<IEntry, Func<Stream>, bool> handle, bool passwordIsSuspect = true)
+        VolumeSet set, ArchiveFormat format, string? password, Func<IEntry, Func<Stream>, bool> handle,
+        SafetyLimits limits, bool passwordIsSuspect = true, bool readsData = true, CancellationToken cancellationToken = default)
     {
         try
         {
-            return Walk(set, format, new ReaderOptions { Password = password }, handle);
+            return Walk(set, format, new ReaderOptions { Password = password }, handle, limits, readsData, cancellationToken);
         }
         catch (CryptographicException) when (string.IsNullOrEmpty(password))
         {
@@ -392,9 +453,13 @@ public static class ArchiveService
         }
     }
 
-    private static void Walk(IArchive archive, Func<IEntry, Func<Stream>, bool> handle)
+    /// <param name="readsData">False when only names and sizes are wanted: then nothing is unpacked, not even in a solid archive.</param>
+    private static bool Walk(IArchive archive, Func<IEntry, Func<Stream>, bool> handle, SafetyLimits limits, bool readsData, CancellationToken cancellationToken)
     {
-        if (archive.IsSolid || archive.Type == ArchiveType.Rar)
+        if (archive.Type == ArchiveType.Rar && readsData) return WalkRar(archive, handle, limits, cancellationToken);
+
+        using var closing = archive;
+        if (archive.IsSolid && readsData)
         {
             // Solid archives must be read front to back; jumping to single entries would re-unpack everything before them.
             using var reader = archive.ExtractAllEntries();
@@ -410,6 +475,62 @@ public static class ArchiveService
                 var current = entry;
                 if (!handle(current, () => current.OpenEntryStream())) break;
             }
+        }
+        return archive.IsSolid;
+    }
+
+    /// <summary>Unpacks a RAR through a <see cref="StallGuard"/>: a hostile one can otherwise hang Arca for ever.</summary>
+    private static bool WalkRar(IArchive archive, Func<IEntry, Func<Stream>, bool> handle, SafetyLimits limits, CancellationToken cancellationToken)
+    {
+        using var guard = new StallGuard(limits.MaxStall, cancellationToken);
+        IReader? reader = null;
+        try
+        {
+            if (!archive.IsSolid)
+            {
+                foreach (var entry in archive.Entries)
+                {
+                    var current = entry;
+                    if (!handle(current, () => guard.Wrap(current.OpenEntryStream))) break;
+                }
+                return false;
+            }
+
+            reader = guard.Run(archive.ExtractAllEntries);
+            while (guard.Run(reader.MoveToNextEntry))
+            {
+                bool opened = false;
+                if (!handle(reader.Entry, () => { opened = true; return guard.Wrap(reader.OpenEntryStream); })) break;
+                if (!opened && !reader.Entry.IsDirectory) ReadPast(() => guard.Wrap(reader.OpenEntryStream));
+            }
+            return true;
+        }
+        finally
+        {
+            // Disposing gives the reader's buffers back for reuse, which an abandoned thread may still be writing to.
+            if (!guard.Abandoned)
+            {
+                reader?.Dispose();
+                archive.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// The next file in a solid RAR needs this one unpacked first. Left to itself the reader does that in one go, which
+    /// for a big file could take minutes and look like a stall, so it is done here block by block.
+    /// </summary>
+    private static void ReadPast(Func<Stream> open)
+    {
+        var block = new byte[81920];
+        try
+        {
+            using var skipped = open();
+            while (skipped.Read(block, 0, block.Length) > 0) { }
+        }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException or StalledArchiveException))
+        {
+            // Nobody asked for this file, so its damage isn't reported; files after it fail by themselves if they need it.
         }
     }
 
@@ -500,7 +621,7 @@ public static class ArchiveService
             if (first is null || first == ".") return true;
             topLevel.Add(first);
             return topLevel.Count <= 1;   // two different top-level names is enough to know
-        }, passwordIsSuspect: false);
+        }, SafetyLimits.Default, passwordIsSuspect: false, readsData: false);
         return topLevel.Count > 1;
     }
 
