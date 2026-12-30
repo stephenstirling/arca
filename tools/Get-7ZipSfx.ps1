@@ -10,8 +10,8 @@ param([string] $Destination = (Join-Path (Split-Path -Parent $PSScriptRoot) 'thi
 $ErrorActionPreference = 'Stop'
 
 # Keep in step with the 7za.exe version in third-party/7-Zip/README.md.
-$url = 'https://github.com/ip7z/7zip/releases/download/26.05/7z2605-x64.exe'
-$installerSha256 = 'FD99E86F57D8F429EF5ED045BF98315AF962E2309B0F1BA87A147A44C71647D0'
+$url = 'https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe'
+$installerSha256 = '9B697F65ECC2D9B0152F5EE96D72DDE522A7827690349D9307935DACF40F42EC'
 
 $target = Join-Path $Destination '7z.sfx'
 if (Test-Path $target) {
