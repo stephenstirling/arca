@@ -61,20 +61,34 @@ internal sealed class StallGuard : IDisposable
 
     public void Dispose() => _steps.CompleteAdding();   // the thread ends by itself after its current step
 
-    /// <summary>An entry's data, read through the guard one block at a time.</summary>
-    public Stream Wrap(Func<Stream> open) => new GuardedStream(this, Run(open));
+    /// <summary>
+    /// An entry's data, read through the guard one block at a time and never longer than the <paramref name="size"/> the
+    /// archive gives (0 when unknown). SharpCompress 0.50 hands out the encryption's padding, up to 15 bytes, as part of
+    /// a password-protected RAR5 file that is stored uncompressed.
+    /// </summary>
+    public Stream Wrap(Func<Stream> open, long size) => new GuardedStream(this, Run(open), size);
 
-    private sealed class GuardedStream(StallGuard guard, Stream inner) : Stream
+    private sealed class GuardedStream(StallGuard guard, Stream inner, long size) : Stream
     {
         // The reader writes here, never into the caller's buffer: an abandoned step could still be writing.
         private readonly byte[] _block = new byte[81920];
         private bool _disposed;
+        private long _given;
 
         public override int Read(byte[] buffer, int offset, int count)
         {
-            int n = guard.Run(() => inner.Read(_block, 0, Math.Min(count, _block.Length)));
-            Array.Copy(_block, 0, buffer, offset, n);
-            return n;
+            while (true)
+            {
+                int n = guard.Run(() => inner.Read(_block, 0, Math.Min(count, _block.Length)));
+                if (n <= 0) return 0;
+                long extra = size > 0 ? _given + n - size : 0;
+                if (extra > 15) throw new InvalidDataException("it unpacks to more than the size the archive gives: the file is damaged");
+                _given += n;
+                int wanted = extra > 0 ? n - (int)extra : n;
+                if (wanted <= 0) continue;   // only padding: read on to the end, where SharpCompress checks the checksum
+                Array.Copy(_block, 0, buffer, offset, wanted);
+                return wanted;
+            }
         }
 
         protected override void Dispose(bool disposing)

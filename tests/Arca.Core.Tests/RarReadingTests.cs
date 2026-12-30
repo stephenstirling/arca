@@ -138,6 +138,21 @@ public sealed class RarReadingTests : IDisposable
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20));
     }
 
+    [Theory]
+    [InlineData(100_005, 11)]
+    [InlineData(5, 11)]
+    [InlineData(81920, 15)]
+    public void Padding_after_a_files_real_end_is_left_out(int size, int padding)
+    {
+        using var guard = new StallGuard(TimeSpan.FromSeconds(20), default);
+        using var result = new MemoryStream();
+        using (var data = guard.Wrap(() => new MemoryStream(new byte[size + padding]), size)) data.CopyTo(result);
+        Assert.Equal(size, result.Length);
+
+        using var tooLong = guard.Wrap(() => new MemoryStream(new byte[size + 16]), size);
+        Assert.Throws<InvalidDataException>(() => tooLong.CopyTo(Stream.Null));
+    }
+
     [Fact]
     public void Cancel_works_in_the_middle_of_a_step_that_never_ends()
     {

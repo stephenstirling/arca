@@ -18,6 +18,7 @@ internal static class CompressedFile
         ArchiveFormat.Gzip => new CheckedGzip(compressed),
         ArchiveFormat.Bzip2 => BZip2Stream.Create(compressed, SharpCompress.Compressors.CompressionMode.Decompress, true, false, false),
         ArchiveFormat.Xz => new XzStreams(compressed),
+        ArchiveFormat.Zstd => Zstandard.Decompress(compressed),
         _ => throw new ArgumentOutOfRangeException(nameof(format)),
     };
 

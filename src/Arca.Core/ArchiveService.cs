@@ -370,10 +370,10 @@ public static class ArchiveService
             return false;
         }
 
-        if (format is ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz)
+        if (format is ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz or ArchiveFormat.Zstd)
         {
             Stream Open() => CompressedFile.Decompress(format, OpenWhole(set));
-            if (!CompressedFile.HoldsTar(Open, set.BaseName))
+            if (format != ArchiveFormat.Zstd && !CompressedFile.HoldsTar(Open, set.BaseName))
             {
                 IEntry file;
                 using (var compressed = OpenWhole(set)) file = CompressedFile.SingleFile(format, compressed, File.GetLastWriteTime(set.OpenPath));
@@ -394,7 +394,7 @@ public static class ArchiveService
             return false;
         }
 
-        if (format is ArchiveFormat.Zstd or ArchiveFormat.Ace)
+        if (format == ArchiveFormat.Ace)
         {
             using var stream = OpenWhole(set);
             using var streamReader = ReaderFactory.OpenReader(stream, readerOptions);
@@ -439,6 +439,11 @@ public static class ArchiveService
         try
         {
             return Walk(set, format, new ReaderOptions { Password = password }, handle, limits, readsData, cancellationToken);
+        }
+        catch (OutOfMemoryException ex)
+        {
+            // A tiny crafted 7z or xz can ask for gigabytes. Nothing was allocated, so Arca can carry on: report it like other damage.
+            throw new InvalidDataException("This archive asks for more memory than there is. It is damaged, or made to crash the program that opens it.", ex);
         }
         catch (CryptographicException) when (string.IsNullOrEmpty(password))
         {
@@ -497,7 +502,7 @@ public static class ArchiveService
                 foreach (var entry in archive.Entries)
                 {
                     var current = entry;
-                    if (!handle(current, () => guard.Wrap(current.OpenEntryStream))) break;
+                    if (!handle(current, () => guard.Wrap(current.OpenEntryStream, current.Size))) break;
                 }
                 return false;
             }
@@ -510,8 +515,8 @@ public static class ArchiveService
                 {
                     done++;
                     bool opened = false;
-                    if (!handle(reader.Entry, () => { opened = true; return guard.Wrap(reader.OpenEntryStream); })) break;
-                    if (!opened && !reader.Entry.IsDirectory) ReadPast(() => guard.Wrap(reader.OpenEntryStream));
+                    if (!handle(reader.Entry, () => { opened = true; return guard.Wrap(reader.OpenEntryStream, reader.Entry.Size); })) break;
+                    if (!opened && !reader.Entry.IsDirectory) ReadPast(() => guard.Wrap(reader.OpenEntryStream, reader.Entry.Size));
                 }
             }
             catch (ReaderCancelledException) when (done > 0) { ReportRest(archive, done, handle); }
