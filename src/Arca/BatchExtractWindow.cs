@@ -204,7 +204,7 @@ public sealed class BatchExtractWindow : Window
 
             if (!result.Completed)
             {
-                job.Status.Text = "Stopped for safety: " + result.AbortReason;
+                job.Status.Text = $"{result.AbortReason} {result.FilesExtracted:N0} files were extracted before that.";
                 return false;
             }
             var summary = $"{result.FilesExtracted:N0} {(result.FilesExtracted == 1 ? "file" : "files")} to {result.Destination}";
