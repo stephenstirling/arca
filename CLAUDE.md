@@ -34,6 +34,8 @@ src\Arca\bin\Debug\net10.0-windows10.0.19041.0\win-x64\Arca.exe  [archive file]
 - `integra-app.json` - tells Integra how to install, update and stop Arca (same contract as Porta's)
 - `tools/` - release scripts, copied from Porta (`Build-Release.ps1`, `New-IntegraManifest.ps1`,
   `New-ReleaseNotes.ps1`, one-time `New-SigningCert.ps1`)
+- `.github/dependabot.yml` - monthly library and Actions updates as pull requests, never merged automatically; `tools/Test-7ZipVersion.ps1`
+  makes the release workflow warn (never fail) when the bundled 7-Zip is out of date
 - `.github/workflows/` - `build.yml` (build and test on every PR), `release.yml` (tag `vX.Y.Z` = signed release)
 
 ## Integra contract (do not break)

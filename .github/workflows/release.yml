@@ -53,6 +53,14 @@ jobs:
           git merge-base --is-ancestor $env:GITHUB_SHA origin/main
           if ($LASTEXITCODE -ne 0) { throw 'This tag is not on main. Merge your work to main first, then tag main.' }
 
+      # Only a warning: Dependabot can't see the bundled 7-Zip, and a newer one must never stop a release.
+      - name: Warn if a newer 7-Zip is out
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./tools/Test-7ZipVersion.ps1
+
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
         with:
           dotnet-version: 10.0.x

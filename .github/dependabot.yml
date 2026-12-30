@@ -1,0 +1,47 @@
+# Suggests updates once a month. It only suggests: nothing merges until the owner merges it (auto-merge is off for
+# this repository, and no workflow merges Dependabot's pull requests). Security alerts are separate: a repository setting.
+# Small updates come together in one pull request. SharpCompress always comes on its own, because it reads every
+# archive and needs the full format and hostile-archive checks. Only stable versions are suggested, because Arca uses
+# only stable versions: Dependabot offers a preview only to a project already on one.
+# The bundled 7-Zip isn't covered here: release.yml warns when a newer one is out (tools/Test-7ZipVersion.ps1).
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directories:
+      - "/src/Arca"
+      - "/src/Arca.Core"
+      - "/tests/Arca.Core.Tests"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    groups:
+      libraries:
+        patterns: ["*"]
+        exclude-patterns: ["SharpCompress"]
+        update-types: [minor, patch]
+    ignore:
+      # Major versions are deliberate moves, made by hand. Listed by name so that SharpCompress's are still suggested;
+      # add any new library here.
+      - dependency-name: "Microsoft.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "System.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "SQLitePCLRaw.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "LTRData.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "xunit*"
+        update-types: ["version-update:semver-major"]
+      # Withdrawn from NuGet's listing and built from older code than 0.50.12: not a real 1.0.
+      - dependency-name: "SharpCompress"
+        versions: ["1.0.0"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
