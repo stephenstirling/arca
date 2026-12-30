@@ -463,10 +463,16 @@ public static class ArchiveService
         {
             // Solid archives must be read front to back; jumping to single entries would re-unpack everything before them.
             using var reader = archive.ExtractAllEntries();
-            while (reader.MoveToNextEntry())
+            int done = 0;
+            try
             {
-                if (!handle(reader.Entry, () => reader.OpenEntryStream())) break;
+                while (reader.MoveToNextEntry())
+                {
+                    done++;
+                    if (!handle(reader.Entry, () => reader.OpenEntryStream())) break;
+                }
             }
+            catch (ReaderCancelledException) when (done > 0) { ReportRest(archive, done, handle); }
         }
         else
         {
@@ -497,12 +503,18 @@ public static class ArchiveService
             }
 
             reader = guard.Run(archive.ExtractAllEntries);
-            while (guard.Run(reader.MoveToNextEntry))
+            int done = 0;
+            try
             {
-                bool opened = false;
-                if (!handle(reader.Entry, () => { opened = true; return guard.Wrap(reader.OpenEntryStream); })) break;
-                if (!opened && !reader.Entry.IsDirectory) ReadPast(() => guard.Wrap(reader.OpenEntryStream));
+                while (guard.Run(reader.MoveToNextEntry))
+                {
+                    done++;
+                    bool opened = false;
+                    if (!handle(reader.Entry, () => { opened = true; return guard.Wrap(reader.OpenEntryStream); })) break;
+                    if (!opened && !reader.Entry.IsDirectory) ReadPast(() => guard.Wrap(reader.OpenEntryStream));
+                }
             }
+            catch (ReaderCancelledException) when (done > 0) { ReportRest(archive, done, handle); }
             return true;
         }
         finally
@@ -514,6 +526,16 @@ public static class ArchiveService
                 archive.Dispose();
             }
         }
+    }
+
+    /// <summary>
+    /// After a damaged file in a solid archive SharpCompress reads no further, because every later file builds on it.
+    /// Each of those is still passed on, so that it is reported rather than silently left out.
+    /// </summary>
+    private static void ReportRest(IArchive archive, int done, Func<IEntry, Func<Stream>, bool> handle)
+    {
+        foreach (var entry in archive.Entries.Skip(done))
+            if (!handle(entry, () => throw new InvalidDataException("it can't be unpacked, because a file before it in this solid archive is damaged or needs another password"))) break;
     }
 
     /// <summary>
