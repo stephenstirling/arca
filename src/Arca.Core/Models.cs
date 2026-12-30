@@ -16,6 +16,9 @@ public sealed record SafetyLimits
 
     /// <summary>Small highly-compressible files (a big text file of zeros) are fine; only check the ratio past this many bytes. Default 256 MiB.</summary>
     public long MinBytesForRatioCheck { get; init; } = 256L * 1024 * 1024;
+
+    /// <summary>Longest one small step of unpacking a RAR may take before Arca gives up on it (see <see cref="StallGuard"/>). Default 30 seconds.</summary>
+    public TimeSpan MaxStall { get; init; } = TimeSpan.FromSeconds(30);
 }
 
 public enum OverwriteMode

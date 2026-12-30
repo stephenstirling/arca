@@ -1,5 +1,5 @@
 <#
-  Writes the release notes: the commit titles since the previous release tag, then how to verify the download.
+  Writes the release notes: docs/release-notes/<version>.md when there is one, the commit titles since the previous release tag, then how to verify the download.
   Run from inside the repository.
 #>
 param(
@@ -24,9 +24,13 @@ if ($LASTEXITCODE -ne 0) { throw 'git log failed.' }
 $changes = if ($titles.Count) { ($titles | ForEach-Object { "- $_" }) -join "`n" } else { '- No changes recorded.' }
 $since = if ($previous) { "since $previous" } else { 'in this first release' }
 
+# Hand-written notes for this version, if any, go first.
+$written = Join-Path $PSScriptRoot "../docs/release-notes/$Version.md"
+$intro = if (Test-Path $written) { [IO.File]::ReadAllText($written).Trim() + "`n`n" } else { '' }
+
 $zip = "Arca-$Version-win-x64.zip"
 $notes = @"
-## What's changed $since
+$intro## What's changed $since
 
 $changes
 

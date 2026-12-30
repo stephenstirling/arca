@@ -856,9 +856,9 @@ public sealed partial class MainWindow : Window
     {
         if (!result.Completed)
         {
-            ShowMessage(InfoBarSeverity.Error, "Extraction stopped for safety",
+            ShowMessage(InfoBarSeverity.Error, "Extraction stopped before the end",
                 result.AbortReason + $"\nFiles already written ({result.FilesExtracted:N0}) are in {result.Destination}.", OpenFolderButton(result.Destination));
-            OperationNotifications.Show("Extraction stopped for safety", result.AbortReason);
+            OperationNotifications.Show("Extraction stopped before the end", result.AbortReason);
             return;
         }
 
@@ -963,9 +963,9 @@ public sealed partial class MainWindow : Window
         try
         {
             var r = await Task.Run(() => ArchiveService.Test(listing.ArchivePath, _password, progress, token), token);
-            var skipped = r.Skipped.Count > 0 ? $"\n{r.Skipped.Count:N0} password-protected {Plural(r.Skipped.Count, "file")} not checked." : "";
+            var skipped = r.Skipped.Count > 0 ? $"\n{r.Skipped.Count:N0} {Plural(r.Skipped.Count, "file")} not checked, e.g. {r.Skipped[0].Path}: {r.Skipped[0].Reason}" : "";
             OperationNotifications.Show(r.Failed.Count == 0 && r.AbortReason is null ? "Archive test complete" : "Archive test found problems",
-                $"{r.FilesOk:N0} files checked, {r.Failed.Count:N0} damaged, {r.Skipped.Count:N0} skipped.");
+                $"{r.FilesOk:N0} files checked, {r.Failed.Count:N0} didn't pass, {r.Skipped.Count:N0} skipped.");
             if (r.AbortReason is not null)
                 ShowMessage(InfoBarSeverity.Error, "Test stopped for safety", r.AbortReason);
             else if (r.Failed.Count == 0)
@@ -975,7 +975,7 @@ public sealed partial class MainWindow : Window
                 _password = null; // a wrong password also shows up as damaged files: ask again next time
                 var list = string.Join("\n", r.Failed.Take(8).Select(f => $"• {f.Path}: {f.Reason}"));
                 var more = r.Failed.Count > 8 ? $"\n…and {r.Failed.Count - 8:N0} more." : "";
-                ShowMessage(InfoBarSeverity.Error, $"{r.Failed.Count:N0} damaged {Plural(r.Failed.Count, "file")} ({r.FilesOk:N0} fine)", list + more + skipped);
+                ShowMessage(InfoBarSeverity.Error, $"{r.Failed.Count:N0} {Plural(r.Failed.Count, "file")} didn't pass the test ({r.FilesOk:N0} fine)", list + more + skipped);
             }
         }
         catch (OperationCanceledException)
@@ -1057,7 +1057,8 @@ public sealed partial class MainWindow : Window
             new ImageGalleryWindow(files, start, temp).Activate();
             handedToGallery = true;   // the gallery deletes the folder when it closes
             if (result.AbortReason is not null || files.Count < images.Count)
-                ShowMessage(InfoBarSeverity.Warning, "Preview is limited", $"{files.Count:N0} of {images.Count:N0} images were prepared. Arca limits a preview session to 256 MB and 100 images.");
+                ShowMessage(InfoBarSeverity.Warning, "Preview is limited", $"{files.Count:N0} of {images.Count:N0} images were prepared. "
+                    + (result.Skipped.Count > 0 ? $"{result.Skipped[0].Path}: {result.Skipped[0].Reason}" : "Arca limits a preview session to 256 MB and 100 images."));
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -2326,6 +2327,15 @@ public sealed partial class MainWindow : Window
                 foreach (var file in Directory.EnumerateFiles(result.Destination))
                     items.Add(await StorageFile.GetFileFromPathAsync(file));
                 request.SetData(items);
+                // Explorer copies whatever came out, so anything missing has to be said here.
+                if (result.AbortReason is not null || result.Skipped.Count > 0)
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (result.Skipped.Count > 0) _password = null;   // it may have been wrong: ask again next time
+                        ShowMessage(InfoBarSeverity.Warning, "Some of the dragged files were left out",
+                            result.AbortReason ?? string.Join("\n", result.Skipped.Take(5).Select(s => $"• {s.Path}: {s.Reason}"))
+                                + (result.Skipped.Count > 5 ? $"\n…and {result.Skipped.Count - 5:N0} more." : ""));
+                    });
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {

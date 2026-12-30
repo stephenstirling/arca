@@ -92,13 +92,13 @@ public static class Zstandard
         return size > long.MaxValue ? 0 : (long)size;
     }
 
-    /// <summary>The one file inside a plain .zst.</summary>
-    internal sealed class SingleFileEntry(string key, long size, DateTime? modified) : IEntry
+    /// <summary>The one file inside a plain .zst, .gz, .bz2 or .xz.</summary>
+    internal sealed class SingleFileEntry(string key, long size, DateTime? modified, CompressionType compression = CompressionType.ZStandard) : IEntry
     {
-        public CompressionType CompressionType => CompressionType.ZStandard;
+        public CompressionType CompressionType => compression;
         public DateTime? ArchivedTime => null;
         public long CompressedSize => 0;
-        public long Crc => 0;   // Zstandard checks its own content checksum while decompressing
+        public long Crc => 0;   // these formats check their own checksum while decompressing
         public DateTime? CreatedTime => null;
         public string Key => key;
         public string? LinkTarget => null;

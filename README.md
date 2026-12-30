@@ -19,7 +19,8 @@ that [Integra](https://github.com/stephenstirling/integra) installs and updates.
 
 | | Status |
 |---|---|
-| ZIP and ZIPX, 7z, RAR/RAR5, ACE, TAR (+ gz, bz2, xz) | Read and extract; ZIPX uses the ZIP reader; ACE is legacy reader-only |
+| ZIP and ZIPX, 7z, RAR/RAR5, TAR (+ gz, bz2, xz), and single files in `.gz`, `.bz2` or `.xz` | Read, test and extract; ZIPX uses the ZIP reader |
+| ACE (legacy) | Lists every ACE; extracts only files stored without compression, not compressed, password-protected or multi-part ones |
 | ISO 9660 (including Joliet/Rock Ridge) and UDF disc images | Read, browse, test and extract; read-only; no per-file CRC is available from the filesystem |
 | Microsoft Cabinet (CAB) | Read, browse, test and extract; stored, MSZIP, Quantum and LZX codecs through bundled 7-Zip; linked cabinets when all volumes are available |
 | Multi-part archives: `.part1.rar` / `.rar` + `.r00`, `.7z.001` (any split), `.z01` + `.zip` | Read and extract, opened from any part |
@@ -32,7 +33,7 @@ that [Integra](https://github.com/stephenstirling/integra) installs and updates.
 | Creating TAR.ZST, and ZST from a single file | Yes (New archive › TAR.ZST or ZST) |
 | Creating RAR5 | Yes, using the user's installed RARLAB `rar.exe`; Arca does not redistribute the proprietary compressor |
 
-RAR is read with SharpCompress's own reader, so no RARLAB UnRAR source is involved. RAR5 creation invokes the user's installed RARLAB `rar.exe`; users must comply with RARLAB's WinRAR/RAR licence terms. Arca does not bundle or modify that executable. Initial RAR creation supports compression levels, solid mode and recovery records; password encryption and RAR multi-volume creation are not included in this first increment. ACE is read with SharpCompress's reader too; it is reader-only and triggers a legacy-format warning. ZIPX is the ZIP container with extended compression methods, so Arca opens it through its ZIP reader and creates it with LZMA compression. It reads the ZIPX codecs SharpCompress 0.50.12 supports; WinZip-specific JPEG, MP3 and WavPack methods are not promised. 7z and password-protected
+RAR is read with SharpCompress's own reader, so no RARLAB UnRAR source is involved. RAR5 creation invokes the user's installed RARLAB `rar.exe`; users must comply with RARLAB's WinRAR/RAR licence terms. Arca does not bundle or modify that executable. Initial RAR creation supports compression levels, solid mode and recovery records; password encryption and RAR multi-volume creation are not included in this first increment. ACE is read with SharpCompress's reader too, which can only unpack files stored without compression; Arca says so when it opens one. ZIPX is the ZIP container with extended compression methods, so Arca opens it through its ZIP reader and creates it with LZMA compression. It reads the ZIPX codecs SharpCompress 0.50.12 supports; WinZip-specific JPEG, MP3 and WavPack methods are not promised. 7z and password-protected
 archives are created with 7-Zip's own `7za.exe` (LGPL), which ships beside Arca; see `third-party/7-Zip/README.md`.
 
 ## Windows 11 Explorer

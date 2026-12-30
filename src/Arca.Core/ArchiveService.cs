@@ -1,5 +1,6 @@
 using SharpCompress.Archives;
 using SharpCompress.Common;
+using SharpCompress.Common.Rar;
 using SharpCompress.Readers;
 
 namespace Arca.Core;
@@ -31,15 +32,15 @@ public static class ArchiveService
             if (entries.Count >= limits.MaxEntries) { tooMany = true; return false; }
             var name = EntryName(e, set);
             var unsafeReason = EntryPathGuard.CheckName(name, out _);
-            entries.Add(new ArchiveEntryInfo(name, e.IsDirectory, e.Size, e.CompressedSize, e.IsEncrypted, e.LastModifiedTime, unsafeReason, e.Crc));
+            entries.Add(new ArchiveEntryInfo(name, e.IsDirectory, e.Size, e.CompressedSize, e.IsEncrypted, e.LastModifiedTime, unsafeReason, StoredCrc(e)));
             return true;
-        });
+        }, limits, readsData: false);
 
         if (tooMany)
             warnings.Add(new ArchiveWarning("too-many-entries", $"This archive holds more than {limits.MaxEntries:N0} entries. Only the first {limits.MaxEntries:N0} are shown, and extracting it will stop at that limit."));
 
         if (format == ArchiveFormat.Ace)
-            warnings.Add(new ArchiveWarning("legacy-ace", "ACE is a legacy archive format. Extract only archives from sources you trust; Arca still applies path and extraction-size safety checks."));
+            warnings.Add(new ArchiveWarning("legacy-ace", "ACE is a legacy archive format. Arca can only extract ACE files that were stored without compression, and applies the same safety checks as for other archives."));
 
         var unsafeEntries = entries.Where(e => e.UnsafeReason is not null).ToList();
         if (unsafeEntries.Count > 0)
@@ -145,6 +146,12 @@ public static class ArchiveService
                 return true;
             }
 
+            if (LinkProblem(entry, format) is { } link)
+            {
+                result.Skipped.Add(new SkippedEntry(name, link));
+                return true;
+            }
+
             if (entry.IsEncrypted && string.IsNullOrEmpty(options.Password))
             {
                 result.Skipped.Add(new SkippedEntry(name, "it is password-protected and no password was given"));
@@ -172,6 +179,8 @@ public static class ArchiveService
                 // In Overwrite mode this keeps the old file intact if reading, writing, or cancellation fails.
                 temporaryPath = Path.Combine(directory, $".arca-{Guid.NewGuid():N}.tmp");
                 string? abort = null;
+                uint crc = Crc32.Seed;
+                long length = 0;
                 using (var input = open())
                 using (var output = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
@@ -182,6 +191,8 @@ public static class ArchiveService
                         abort = meter.Add(n);
                         if (abort is not null) break;
                         output.Write(buffer, 0, n);
+                        length += n;
+                        crc = Crc32.Update(crc, buffer.AsSpan(0, n));
                     }
                 }
                 result.BytesWritten = meter.Total;
@@ -191,6 +202,7 @@ public static class ArchiveService
                     result.AbortReason = abort;
                     return false;
                 }
+                if (ChecksumProblem(entry, format, Crc32.Finish(crc), length) is { } damage) throw new InvalidDataException(damage);
 
                 if (entry.LastModifiedTime is DateTime modified)
                 {
@@ -211,10 +223,15 @@ public static class ArchiveService
             {
                 throw;
             }
+            catch (StalledArchiveException ex)
+            {
+                result.AbortReason = "Stopped: " + ex.Message;
+                return false;
+            }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 // A damaged or wrong-password entry: skip it, say why, and leave any prior destination untouched.
-                result.Skipped.Add(new SkippedEntry(name, ex.Message));
+                result.Skipped.Add(new SkippedEntry(name, Reason(ex, entry, format)));
             }
             finally
             {
@@ -226,7 +243,15 @@ public static class ArchiveService
             return true;
         }
 
-        WalkAskingForPassword(set, format, options.Password, Handle, passwordIsSuspect: false);
+        try
+        {
+            WalkAskingForPassword(set, format, options.Password, Handle, limits, passwordIsSuspect: false, cancellationToken: cancellationToken);
+        }
+        catch (Exception ex) when (result.FilesExtracted > 0 && ex is InvalidDataException or NotSupportedException or EndOfStreamException)
+        {
+            // Say that some files did come out, and where they are, instead of only that it failed.
+            result.AbortReason = "Stopped: " + ex.Message;
+        }
         return result;
     }
 
@@ -266,6 +291,11 @@ public static class ArchiveService
             if (entry.IsDirectory) return true;
 
             var name = EntryName(entry, set);
+            if (LinkProblem(entry, format) is { } link)
+            {
+                result.Skipped.Add(new SkippedEntry(name, link));
+                return true;
+            }
             if (entry.IsEncrypted && string.IsNullOrEmpty(password))
             {
                 result.Skipped.Add(new SkippedEntry(name, "it is password-protected and no password was given"));
@@ -275,6 +305,7 @@ public static class ArchiveService
             try
             {
                 uint crc = Crc32.Seed;
+                long length = 0;
                 using (var input = open())
                 {
                     int n;
@@ -288,37 +319,118 @@ public static class ArchiveService
                             result.AbortReason = abort;
                             return false;
                         }
+                        length += n;
                         crc = Crc32.Update(crc, buffer.AsSpan(0, n));
                     }
                 }
                 result.BytesRead = meter.Total;
                 crc = Crc32.Finish(crc);
 
-                if (entry.Crc != 0 && (uint)entry.Crc != crc)
-                    result.Failed.Add(new SkippedEntry(name, $"its checksum doesn't match (stored {(uint)entry.Crc:X8}, read {crc:X8}): the file is damaged"));
+                if (ChecksumProblem(entry, format, crc, length) is { } damage)
+                    result.Failed.Add(new SkippedEntry(name, damage));
                 else
                     result.FilesOk++;
             }
             catch (OperationCanceledException) { throw; }
+            catch (StalledArchiveException ex)
+            {
+                result.AbortReason = "Stopped: " + ex.Message;
+                return false;
+            }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                result.Failed.Add(new SkippedEntry(name, ex.Message));
+                result.Failed.Add(new SkippedEntry(name, Reason(ex, entry, format)));
             }
 
             progress?.Report(new ExtractProgress(name, result.FilesOk + result.Failed.Count, result.BytesRead));
             return true;
         }
 
-        WalkAskingForPassword(set, format, password, Handle, passwordIsSuspect: false);
+        WalkAskingForPassword(set, format, password, Handle, limits, passwordIsSuspect: false, cancellationToken: cancellationToken);
         return result;
     }
+
+    /// <summary>The CRC-32 the archive stores for a file, or 0 when it has none (or SharpCompress can't say).</summary>
+    private static long StoredCrc(IEntry entry)
+    {
+        try { return entry.Crc; }
+        catch (Exception ex) when (ex is ArgumentNullException or InvalidOperationException) { return 0; }   // an encrypted RAR5 in parts
+    }
+
+    /// <summary>Compares what was read with the stored CRC-32. Null when it matches, or when there is nothing to compare.</summary>
+    private static string? ChecksumProblem(IEntry entry, ArchiveFormat format, uint crc, long length)
+    {
+        if (format is ArchiveFormat.Rar4 or ArchiveFormat.Rar5 && length < entry.Size && entry.Size != long.MaxValue)   // MaxValue: the archive doesn't say
+            return "only part of it could be read: the file is damaged";
+
+        // SharpCompress checks every RAR5 file itself. The number it shows Arca isn't always the file's CRC-32: a RAR5
+        // can use BLAKE2 or a keyed checksum instead, and a file split over parts shows only its first part's.
+        if (format == ArchiveFormat.Rar5) return null;
+        if (format == ArchiveFormat.Rar4 && entry.VolumeIndexFirst != entry.VolumeIndexLast) return null;
+
+        var stored = (uint)StoredCrc(entry);
+        if (stored == 0) return null;
+        if (format == ArchiveFormat.Ace) stored = ~stored;   // ACE stores the CRC-32 with every bit reversed
+        if (stored != crc && entry.IsEncrypted) return "the password is wrong, or the file is damaged";
+        return stored == crc ? null : $"its checksum doesn't match (stored {stored:X8}, read {crc:X8}): the file is damaged";
+    }
+
+    /// <summary>
+    /// Why an entry that only points to another file isn't extracted, or null for a real file. Read as an ordinary file,
+    /// a link comes out empty or holding something else, with no error.
+    /// </summary>
+    private static string? LinkProblem(IEntry entry, ArchiveFormat format)
+    {
+        const int typeBits = 0xF000, linkType = 0xA000, windowsLink = 0x400;
+        bool tar = format is ArchiveFormat.Tar or ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz or ArchiveFormat.Zstd;
+        if (tar)
+        {
+            if (string.IsNullOrEmpty(entry.LinkTarget)) return null;
+            // The library expects such a link's data next and so misreads what follows it.
+            var after = entry.Size > 0 ? ". Files after it may be missing" : "";
+            return $"it is a link to {entry.LinkTarget}, and Arca doesn't extract links{after}";
+        }
+
+        const string problem = "it is a link to another file, and Arca doesn't extract links";
+        if (entry is RarEntry { IsRedir: true }) return problem;
+        if (format is not (ArchiveFormat.Zip or ArchiveFormat.SevenZip or ArchiveFormat.Rar4 or ArchiveFormat.Rar5)) return null;
+
+        // ZIP and 7z keep the Unix file type in the upper half; RAR made on Unix keeps it in the lower half.
+        int attributes = entry.Attrib ?? 0;
+        bool rar = format is ArchiveFormat.Rar4 or ArchiveFormat.Rar5;
+        int unixMode = rar ? attributes : attributes >> 16;
+        if ((unixMode & typeBits) == linkType) return problem;
+        return entry.Size == 0 && (attributes & windowsLink) != 0 ? problem : null;
+    }
+
+    /// <summary>Says in plain words why one file couldn't be read. SharpCompress's own messages are meant for programmers.</summary>
+    private static string Reason(Exception ex, IEntry entry, ArchiveFormat format)
+    {
+        if (format == ArchiveFormat.Ace && ex.Message.StartsWith("CompressionMethod", StringComparison.Ordinal))
+            return "it is compressed, and Arca can only extract ACE files stored without compression";
+        if (ex is NotSupportedException or NotImplementedException
+            || ex.Message.Contains("cannot currently read", StringComparison.Ordinal)
+            || ex.Message.Contains("does not support", StringComparison.Ordinal))
+            return entry.IsEncrypted ? "it is password-protected in a way Arca can't extract yet" : "it is packed in a way Arca can't extract yet";
+        if (!IsLibraryError(ex)) return ex.Message;
+        return entry.IsEncrypted
+            ? "the password is wrong, or the file is damaged"
+            : $"it is damaged, or packed in a way Arca can't extract yet ({ex.Message.TrimEnd('.')})";
+    }
+
+    /// <summary>An error from reading the archive itself, as opposed to a full disk, a missing file or Arca's own messages.</summary>
+    private static bool IsLibraryError(Exception ex) =>
+        ex.GetType().Assembly == typeof(ReaderOptions).Assembly
+        || ex is System.Security.Cryptography.CryptographicException or IndexOutOfRangeException or NullReferenceException or ArgumentException
+            or InvalidOperationException or ArithmeticException or InvalidCastException or EndOfStreamException;
 
     /// <summary>
     /// Calls <paramref name="handle"/> for each entry in archive order until it returns false. Returns whether the
     /// archive is solid. GZip, BZip2, XZ and Zstandard are read as a stream, which is also what finds the TAR inside a .tar.gz
     /// (opened as an archive, it would look like one big .tar file).
     /// </summary>
-    private static bool Walk(VolumeSet set, ArchiveFormat format, ReaderOptions readerOptions, Func<IEntry, Func<Stream>, bool> handle)
+    private static bool Walk(VolumeSet set, ArchiveFormat format, ReaderOptions readerOptions, Func<IEntry, Func<Stream>, bool> handle,
+        SafetyLimits limits, bool readsData, CancellationToken cancellationToken)
     {
         if (format == ArchiveFormat.Zstd && !Zstandard.HoldsTar(() => OpenWhole(set), set.BaseName))
         {
@@ -330,7 +442,31 @@ public static class ArchiveService
             return false;
         }
 
-        if (format is ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz or ArchiveFormat.Zstd or ArchiveFormat.Ace)
+        if (format is ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz or ArchiveFormat.Zstd)
+        {
+            Stream Open() => CompressedFile.Decompress(format, OpenWhole(set));
+            if (format != ArchiveFormat.Zstd && !CompressedFile.HoldsTar(Open, set.BaseName))
+            {
+                IEntry file;
+                using (var compressed = OpenWhole(set)) file = CompressedFile.SingleFile(format, compressed, File.GetLastWriteTime(set.OpenPath));
+                handle(file, Open);
+                return false;
+            }
+
+            using var data = Open();
+            using var tar = ReaderFactory.OpenReader(data, readerOptions);
+            while (tar.MoveToNextEntry())
+            {
+                if (!handle(tar.Entry, () => tar.OpenEntryStream())) return false;
+            }
+            // Read on past the last file: a download cut short there is only noticed at the end of the compressed data.
+            var rest = new byte[81920];
+            for (int total = 0, n; total < 16 * 1024 * 1024 && (n = data.Read(rest, 0, rest.Length)) > 0; total += n)
+                cancellationToken.ThrowIfCancellationRequested();
+            return false;
+        }
+
+        if (format == ArchiveFormat.Ace)
         {
             using var stream = OpenWhole(set);
             using var streamReader = ReaderFactory.OpenReader(stream, readerOptions);
@@ -347,15 +483,11 @@ public static class ArchiveService
         if (set.Kind is VolumeKind.Split or VolumeKind.Single)
         {
             using var stream = OpenWhole(set);
-            using var joined = ArchiveFactory.OpenArchive(stream, readerOptions);
-            Walk(joined, handle);
-            return joined.IsSolid;
+            return Walk(ArchiveFactory.OpenArchive(stream, readerOptions), handle, limits, readsData, cancellationToken);
         }
 
         // RAR volumes and spanned ZIPs: SharpCompress finds the other parts itself from the one it is given.
-        using var archive = ArchiveFactory.OpenArchive(set.OpenPath, readerOptions);
-        Walk(archive, handle);
-        return archive.IsSolid;
+        return Walk(ArchiveFactory.OpenArchive(set.OpenPath, readerOptions), handle, limits, readsData, cancellationToken);
     }
 
     /// <summary>The archive as one stream: the file itself, or all the pieces of a split archive end to end.</summary>
@@ -364,7 +496,7 @@ public static class ArchiveService
         : new FileStream(set.OpenPath, FileMode.Open, FileAccess.Read, FileShare.Read);
 
     /// <summary>
-    /// <see cref="Walk(VolumeSet, ArchiveFormat, ReaderOptions, Func{IEntry, Func{Stream}, bool})"/> for an archive whose
+    /// Goes through the entries for an archive whose
     /// file names may themselves be encrypted (7z made with "encrypt file names", RAR with -hp): nothing can be listed
     /// without the password, so that becomes a <see cref="PasswordRequiredException"/> the caller can ask about.
     /// </summary>
@@ -373,11 +505,26 @@ public static class ArchiveService
     /// the names; while extracting, a full disk would otherwise be reported as a wrong password.
     /// </param>
     private static bool WalkAskingForPassword(
-        VolumeSet set, ArchiveFormat format, string? password, Func<IEntry, Func<Stream>, bool> handle, bool passwordIsSuspect = true)
+        VolumeSet set, ArchiveFormat format, string? password, Func<IEntry, Func<Stream>, bool> handle,
+        SafetyLimits limits, bool passwordIsSuspect = true, bool readsData = true, CancellationToken cancellationToken = default)
     {
         try
         {
-            return Walk(set, format, new ReaderOptions { Password = password }, handle);
+            return Walk(set, format, new ReaderOptions { Password = password }, handle, limits, readsData, cancellationToken);
+        }
+        catch (OutOfMemoryException ex)
+        {
+            // A tiny crafted 7z or xz can ask for gigabytes. Nothing was allocated, so Arca can carry on: report it like other damage.
+            throw new InvalidDataException("This archive asks for more memory than there is. It is damaged, or made to crash the program that opens it.", ex);
+        }
+        catch (CryptographicException) when (format == ArchiveFormat.Ace)
+        {
+            // Asking for a password would only end in calling the right one wrong.
+            throw new NotSupportedException("Arca can't open password-protected ACE archives yet.");
+        }
+        catch (MultiVolumeExtractionException ex)
+        {
+            throw new NotSupportedException("This archive is in several parts, in a way Arca can't read yet.", ex);
         }
         catch (CryptographicException) when (string.IsNullOrEmpty(password))
         {
@@ -390,11 +537,22 @@ public static class ArchiveService
             // after the archive asked for one, so the password is the likely culprit.
             throw new PasswordRequiredException(wrongPassword: true, ex);
         }
+        catch (Exception ex) when (IsLibraryError(ex) && ex.GetType() != typeof(InvalidOperationException) && ex is not (ArgumentException or OperationCanceledException))
+        {
+            // Not the two general ones above: they can also come from the caller's own code, and must reach it unchanged.
+            throw new InvalidDataException(string.IsNullOrEmpty(password)
+                ? $"This archive is damaged, or made in a way Arca can't read yet. ({ex.Message.TrimEnd('.')})"
+                : "Arca couldn't read this archive with that password. The password is wrong, or the archive is damaged or protected in a way Arca can't read yet.", ex);
+        }
     }
 
-    private static void Walk(IArchive archive, Func<IEntry, Func<Stream>, bool> handle)
+    /// <param name="readsData">False when only names and sizes are wanted: then nothing is unpacked, not even in a solid archive.</param>
+    private static bool Walk(IArchive archive, Func<IEntry, Func<Stream>, bool> handle, SafetyLimits limits, bool readsData, CancellationToken cancellationToken)
     {
-        if (archive.IsSolid || archive.Type == ArchiveType.Rar)
+        if (archive.Type == ArchiveType.Rar && readsData) return WalkRar(archive, handle, limits, cancellationToken);
+
+        using var closing = archive;
+        if (archive.IsSolid && readsData)
         {
             // Solid archives must be read front to back; jumping to single entries would re-unpack everything before them.
             using var reader = archive.ExtractAllEntries();
@@ -410,6 +568,62 @@ public static class ArchiveService
                 var current = entry;
                 if (!handle(current, () => current.OpenEntryStream())) break;
             }
+        }
+        return archive.IsSolid;
+    }
+
+    /// <summary>Unpacks a RAR through a <see cref="StallGuard"/>: a hostile one can otherwise hang Arca for ever.</summary>
+    private static bool WalkRar(IArchive archive, Func<IEntry, Func<Stream>, bool> handle, SafetyLimits limits, CancellationToken cancellationToken)
+    {
+        using var guard = new StallGuard(limits.MaxStall, cancellationToken);
+        IReader? reader = null;
+        try
+        {
+            if (!archive.IsSolid)
+            {
+                foreach (var entry in archive.Entries)
+                {
+                    var current = entry;
+                    if (!handle(current, () => guard.Wrap(current.OpenEntryStream, current.Size))) break;
+                }
+                return false;
+            }
+
+            reader = guard.Run(archive.ExtractAllEntries);
+            while (guard.Run(reader.MoveToNextEntry))
+            {
+                bool opened = false;
+                if (!handle(reader.Entry, () => { opened = true; return guard.Wrap(reader.OpenEntryStream, reader.Entry.Size); })) break;
+                if (!opened && !reader.Entry.IsDirectory) ReadPast(() => guard.Wrap(reader.OpenEntryStream, reader.Entry.Size));
+            }
+            return true;
+        }
+        finally
+        {
+            // Disposing gives the reader's buffers back for reuse, which an abandoned thread may still be writing to.
+            if (!guard.Abandoned)
+            {
+                reader?.Dispose();
+                archive.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// The next file in a solid RAR needs this one unpacked first. Left to itself the reader does that in one go, which
+    /// for a big file could take minutes and look like a stall, so it is done here block by block.
+    /// </summary>
+    private static void ReadPast(Func<Stream> open)
+    {
+        var block = new byte[81920];
+        try
+        {
+            using var skipped = open();
+            while (skipped.Read(block, 0, block.Length) > 0) { }
+        }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException or StalledArchiveException))
+        {
+            // Nobody asked for this file, so its damage isn't reported; files after it fail by themselves if they need it.
         }
     }
 
@@ -500,7 +714,7 @@ public static class ArchiveService
             if (first is null || first == ".") return true;
             topLevel.Add(first);
             return topLevel.Count <= 1;   // two different top-level names is enough to know
-        }, passwordIsSuspect: false);
+        }, SafetyLimits.Default, passwordIsSuspect: false, readsData: false);
         return topLevel.Count > 1;
     }
 
