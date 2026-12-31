@@ -124,11 +124,7 @@ internal static class Cli
         }
         try
         {
-            foreach (var p in others)
-            {
-                try { p.CloseMainWindow(); }
-                catch (InvalidOperationException) { }
-            }
+            CloseWindows(others.Select(p => (uint)p.Id).ToHashSet());
             for (int i = 0; i < 100; i++)
             {
                 Thread.Sleep(100);
@@ -146,6 +142,26 @@ internal static class Cli
             foreach (var p in others) p.Dispose();
         }
     }
+
+    /// <summary>Asks every window of these processes to close, as its X button does: an image preview is a window of its own.</summary>
+    private static void CloseWindows(HashSet<uint> processes)
+    {
+        const uint wmClose = 0x0010;
+        EnumWindows((window, _) =>
+        {
+            GetWindowThreadProcessId(window, out var owner);
+            if (processes.Contains(owner) && IsWindowVisible(window) && GetWindow(window, 4 /* its owner window */) == IntPtr.Zero)
+                PostMessageW(window, wmClose, IntPtr.Zero, IntPtr.Zero);
+            return true;
+        }, IntPtr.Zero);
+    }
+
+    private delegate bool WindowCallback(IntPtr window, IntPtr state);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, IntPtr state);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint which);
+    [DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 
     /// <summary>File Explorer's classic menu, "Search this name in Porta": opens the same link as the modern menu.</summary>
     private static int SearchInPorta(string path)
