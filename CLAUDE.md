@@ -27,7 +27,7 @@ src\Arca\bin\Debug\net10.0-windows10.0.19041.0\win-x64\Arca.exe  [archive file]
   `ThumbnailPlan.cs` and `ThumbnailLoader.cs` (which thumbnails to make and when; in memory only, and paused before anything else uses the archive), `JumpReader.cs`
 - `src/Arca/` - the WinUI 3 app. `Program.cs` entry point, `Cli.cs` (the switches Integra uses),
   `MainWindow.xaml(.cs)` the WinRAR-style window (menu, toolbar, path bar, file list, status bar, light/dark),
-  `Associations.cs` writes the "Open with" / Default apps registration on every start of a release (`--unregister` removes it),
+  `Associations.cs` writes the "Open with" / Default apps registration for `--register` and on every start of a release (`--unregister` removes it),
   `EntryRow.cs` one list row, `ShellInfo.cs` Windows' own file-type names and icons, `SettingsStore.cs`
 - `src/Arca/MainWindow.Thumbnails.cs` - the Medium and Large views of the file list
 - `src/Arca/PictureHelper.cs` - that helper: Arca.exe started by Arca with a private switch. `tests/Arca.FakePictureHelper/` stands in for it in the tests
@@ -46,6 +46,8 @@ src\Arca\bin\Debug\net10.0-windows10.0.19041.0\win-x64\Arca.exe  [archive file]
 
 - `Arca.exe --version`, `--status`, `--quit` must keep working: exit code 0 on success, `--quit` exit 0 only when
   every Arca window is gone.
+- `Arca.exe --register` (named in `integra-app.json`) points Windows at that copy, `--unregister` removes it all; neither opens a
+  window. Only the copy Integra lists registers itself, and an older one hands over to it (`IntegraInstall.cs`, `InstalledCopy.cs`).
 - Releases ship `Arca-<version>-win-x64.zip` (one folder holding `Arca.exe`), `SHA256SUMS.txt`, `Arca-signing.cer`
   and `integra-app.json`. The exe's file version must equal the tag.
 - Settings and data go in `%LOCALAPPDATA%\Arca`, never next to the exe: updates and uninstalls leave them alone.

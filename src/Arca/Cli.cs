@@ -32,6 +32,8 @@ internal static class Cli
             return Quit();
         if (args.Any(a => a.Equals("--unregister", StringComparison.OrdinalIgnoreCase)))
             return Unregister();
+        if (args.Any(a => a.Equals("--register", StringComparison.OrdinalIgnoreCase)))
+            return Register();
         return null;
     }
 
@@ -177,6 +179,20 @@ internal static class Cli
         {
             return 1;   // Porta was uninstalled since Arca last started; the entry goes at the next start.
         }
+    }
+
+    /// <summary>Integra runs this after installing, updating or going back a version, so Windows follows without Arca being started.</summary>
+    private static int Register()
+    {
+        if (AppBuild.IsTestBuild)
+        {
+            Print("This is a test build, which is never registered. Nothing was changed.");
+            return 0;
+        }
+        bool done = Associations.Register();
+        Print(done ? "Arca is registered for Open with, Default apps and File Explorer."
+                   : "Nothing was registered: Integra lists another copy of Arca as the installed one, or Windows refused the change.");
+        return done ? 0 : 1;
     }
 
     private static int Unregister()

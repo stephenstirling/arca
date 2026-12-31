@@ -19,11 +19,12 @@ $ErrorActionPreference = 'Stop'
 function Fail($msg) { throw "integra-app.json: $msg" }
 
 $m = Get-Content $Manifest -Raw | ConvertFrom-Json
-foreach ($field in 'schema','id','name','publisher','repo','assetPattern','checksumAsset','signerThumbprint','exe','minWindows','arch','installDir','dataDir','stopCommand','uninstall') {
+foreach ($field in 'schema','id','name','publisher','repo','assetPattern','checksumAsset','signerThumbprint','exe','minWindows','arch','installDir','dataDir','stopCommand','registerCommand','uninstall') {
     if ($null -eq $m.$field -or "$($m.$field)" -eq '') { Fail "missing '$field'." }
 }
 if ($m.schema -ne 1) { Fail "schema is $($m.schema), this script knows 1." }
 if ($m.PSObject.Properties.Name -contains 'version') { Fail "remove 'version' from the file in the repo; the release workflow adds it." }
+if ($m.registerCommand -ne "$($m.exe) --register") { Fail "registerCommand is '$($m.registerCommand)', but the switch is --register." }
 if ($m.repo -ne $Repo) { Fail "repo is '$($m.repo)' but this release is from '$Repo'." }
 if ($Tag -ne "v$Version") { Fail "tag '$Tag' does not match version '$Version'." }
 if ($m.arch -ne 'x64') { Fail "arch is '$($m.arch)', but the build is x64." }
