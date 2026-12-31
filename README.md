@@ -12,6 +12,8 @@ that [Integra](https://github.com/stephenstirling/integra) installs and updates.
 - **Presets in New archive.** **Email-friendly** makes a ZIP anyone can open and warns if it is over 20 MB.
   **Maximum compression** makes the smallest 7Z. **Backup** makes a 7Z with today's date in its name, then reads every
   file back to check it.
+- **Thumbnails of the pictures inside.** Details, Medium and Large views, like File Explorer. They load in the background,
+  are never written to disk, and never ask for a password. (Not for pictures inside CAB and ACE files.)
 - **Edit a file inside an archive.** Open it from the list, change it in its usual app and save: Arca notices and offers
   to put it back into the archive (ZIP, 7z and TAR). Closing the archive or Arca with changes not yet saved into it asks first.
 
