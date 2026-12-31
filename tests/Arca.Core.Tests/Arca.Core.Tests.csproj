@@ -14,5 +14,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Arca.Core\Arca.Core.csproj" />
+    <ProjectReference Include="..\Arca.FakePictureHelper\Arca.FakePictureHelper.csproj" />
   </ItemGroup>
 </Project>

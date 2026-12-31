@@ -1,39 +1,95 @@
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
 using Arca.Core;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 using Windows.Graphics.Imaging;
-using Windows.Storage;
 
 namespace Arca;
 
+/// <summary>One picture in the gallery: its name, and how to get its bytes (from Arca's preview cache, or from memory).</summary>
+public sealed record GalleryPicture(string Name, Func<byte[]> Read);
+
 /// <summary>
-/// A safe, read-only gallery for image files extracted from an archive into Arca's private preview cache.
-/// Deletes that cache folder when the window closes.
+/// A safe, read-only gallery for pictures from an archive. They are decoded in a protected helper process
+/// (<see cref="PictureDecoder"/>), never here. Deletes the preview cache folder, if there is one, when the window closes.
 /// </summary>
 public sealed class ImageGalleryWindow : Window
 {
-    private readonly List<string> _files;
+    private static PictureDecoder? _decoder;   // one for all galleries, so its memory allowance covers them together
+    private static int _open;
+    private static DispatcherQueueTimer? _idle;   // ends a helper that was started ahead but not needed
+
+    private readonly List<GalleryPicture> _pictures;
+    private readonly List<(Button Button, Image Image)> _side = new();
+    private readonly HashSet<int> _sideAsked = new();
+    private readonly ScrollViewer _sideScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly CancellationTokenSource _closed = new();
+    private CancellationTokenSource _showing = new();
+    private readonly TextBlock _message = new();
     private readonly Image _preview = new();
     private readonly TextBlock _caption = new();
-    private const int PictureLongestSide = 4096;
     private const int ThumbnailLongestSide = 144;
 
-    private int _index;
-    private int _shown;   // bumped on every ShowImage so a slow decode can't overwrite a newer pick
+    private const double SideStep = 106, SideGap = 8;   // a side picture's height with its button, and the space between two
 
-    /// <param name="startIndex">Which file to open on.</param>
-    /// <param name="cacheFolder">Deleted when the window closes; null leaves the files alone.</param>
-    public ImageGalleryWindow(IReadOnlyList<string> files, int startIndex, string? cacheFolder)
+    private int _index;
+    private (int Width, int Height) _madeFor;   // the box the shown picture was made for
+    private bool _moving;
+
+    private static PictureDecoder Decoder => _decoder ??= new PictureDecoder(Environment.ProcessPath!);
+
+    /// <summary>Starts the helper while the pictures are still being unpacked, so the first one doesn't wait for it.</summary>
+    public static void Prepare()
     {
-        if (files.Count == 0) throw new ArgumentException("At least one image is required.", nameof(files));
-        _files = files.ToList();
-        if (cacheFolder is not null) Closed += (_, _) => DeleteFolder(cacheFolder);
+        Decoder.Warm();
+        if (_idle is null)
+        {
+            _idle = DispatcherQueue.GetForCurrentThread().CreateTimer();
+            _idle.Interval = TimeSpan.FromMinutes(1);
+            _idle.IsRepeating = false;
+            _idle.Tick += (_, _) => EndHelperIfUnused();
+        }
+        _idle.Start();
+    }
+
+    /// <summary>Ends the helper when no gallery is using it.</summary>
+    public static void EndHelperIfUnused()
+    {
+        if (_open > 0) return;
+        _decoder?.Dispose();
+        _decoder = null;
+    }
+
+    /// <param name="startIndex">Which picture to open on.</param>
+    /// <param name="cacheFolder">Deleted when the window closes; null leaves the files alone.</param>
+    public ImageGalleryWindow(IReadOnlyList<GalleryPicture> pictures, int startIndex, string? cacheFolder)
+    {
+        if (pictures.Count == 0) throw new ArgumentException("At least one image is required.", nameof(pictures));
+        _pictures = pictures.ToList();
+        _open++;
+        Closed += (_, _) =>
+        {
+            _closed.Cancel();
+            _showing.Cancel();
+            _pictures.Clear();
+            _open--;
+            EndHelperIfUnused();
+            if (cacheFolder is not null) DeleteFolder(cacheFolder);
+        };
         Title = "Image preview - Arca";
+        AppWindow.Resize(new SizeInt32(1200, 820));
+        // Building the window takes a moment, which the helper can use to make the first picture.
+        startIndex = Math.Clamp(startIndex, 0, _pictures.Count - 1);
+        var firstBox = Box();
+        var started = Decoder.DecodeAsync(_pictures[startIndex].Read, firstBox.Width, firstBox.Height, shown: true, _closed.Token);
+
         ExtendsContentIntoTitleBar = false;
 
         var root = new Grid { Margin = new Thickness(16), ColumnSpacing = 16, RowSpacing = 12 };
@@ -68,67 +124,160 @@ public sealed class ImageGalleryWindow : Window
         Grid.SetColumn(_preview, 0);
         root.Children.Add(_preview);
 
-        var thumbnails = new StackPanel { Spacing = 8 };
-        foreach (var path in _files)
+        _message.TextWrapping = TextWrapping.Wrap;
+        _message.TextAlignment = TextAlignment.Center;
+        _message.MaxWidth = 420;
+        _message.HorizontalAlignment = HorizontalAlignment.Center;
+        _message.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetRow(_message, 1);
+        root.Children.Add(_message);
+
+        var thumbnails = new StackPanel { Spacing = SideGap };
+        foreach (var picture in _pictures)
         {
             var image = new Image { Width = 144, Height = 96, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform };
-            var button = new Button { Content = image, HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(4) };
-            AutomationProperties.SetName(button, Path.GetFileName(path));
-            _ = LoadAsync(image, path, ThumbnailLongestSide, onFailed: null);
-            var selectedPath = path;
-            button.Click += (_, _) => ShowImage(_files.IndexOf(selectedPath));
+            var button = new Button { Content = image, Height = SideStep, HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(4) };
+            AutomationProperties.SetName(button, picture.Name);
+            int at = _side.Count;
+            button.Click += (_, _) => ShowImage(at);
+            _side.Add((button, image));
             thumbnails.Children.Add(button);
         }
-        var scroll = new ScrollViewer { Content = thumbnails, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        Grid.SetRow(scroll, 1);
-        Grid.SetColumn(scroll, 1);
-        root.Children.Add(scroll);
+        _sideScroll.Content = thumbnails;
+        _sideScroll.ViewChanged += (_, _) => LoadVisibleSide();
+        _sideScroll.SizeChanged += (_, _) => LoadVisibleSide();
+        Grid.SetRow(_sideScroll, 1);
+        Grid.SetColumn(_sideScroll, 1);
+        root.Children.Add(_sideScroll);
 
         Content = root;
-        AppWindow.Resize(new SizeInt32(1200, 820));
-        ShowImage(startIndex);
+        ShowImage(startIndex, started: started);
+
+        // Made for the window's size: make it again when that has changed and settled.
+        var settled = DispatcherQueue.CreateTimer();
+        settled.Interval = TimeSpan.FromMilliseconds(200);
+        settled.IsRepeating = false;
+        settled.Tick += (_, _) => { if (!_closed.IsCancellationRequested && !_moving && _preview.Source is not null && Box() != _madeFor) ShowImage(_index, again: true); };
+        root.SizeChanged += (_, _) => settled.Start();
     }
 
-    private void ShowImage(int index)
+    /// <summary>The room for the picture, in screen pixels.</summary>
+    private (int Width, int Height) Box()
     {
-        if (_files.Count == 0) return;
-        _index = (index % _files.Count + _files.Count) % _files.Count;
-        var shown = ++_shown;
-        var name = Path.GetFileName(_files[_index]);
-        var position = $"{_index + 1} of {_files.Count}";
-        _caption.Text = $"{name}   ·   {position}";
-        _preview.Source = null;
-        _ = LoadAsync(_preview, _files[_index], PictureLongestSide,
-            onFailed: () => { if (shown == _shown) _caption.Text = $"{name}   ·   {position}   ·   can't be shown"; },
-            isCurrent: () => shown == _shown);
+        double scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
+        var root = Content as Grid;
+        double width = root?.ColumnDefinitions[0].ActualWidth ?? 0, height = root?.RowDefinitions[1].ActualHeight ?? 0;
+        if (width <= 0 || height <= 0)
+        {
+            // Not laid out yet: work it out from the window, so the first picture needn't wait. 32: margins; 236: side pictures; 44: buttons.
+            width = AppWindow.ClientSize.Width / scale - 32 - 236;
+            height = AppWindow.ClientSize.Height / scale - 32 - 44;
+        }
+        return ((int)Math.Round(Math.Clamp(width * scale, 1, PictureDecoder.LargestAnswer)), (int)Math.Round(Math.Clamp(height * scale, 1, PictureDecoder.LargestAnswer)));
     }
 
-    /// <summary>
-    /// Decodes <paramref name="path"/> into <paramref name="target"/> with its longer side capped. The size is read first and
-    /// only one decode dimension is set: setting both would stretch the picture to a square and enlarge small ones.
-    /// </summary>
-    private static async Task LoadAsync(Image target, string path, int longestSide, Action? onFailed, Func<bool>? isCurrent = null)
+    [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr window);
+
+    /// <param name="again">The same picture for a new window size: the old one stays until the new one is ready.</param>
+    /// <param name="started">The decoding of this picture, when it has already begun.</param>
+    private async void ShowImage(int index, bool again = false, Task<DecodedPicture>? started = null)
     {
+        if (_pictures.Count == 0) return;
+        _index = (index % _pictures.Count + _pictures.Count) % _pictures.Count;
+        _showing.Cancel();
+        _showing = new CancellationTokenSource();
+        var token = _showing.Token;
+        var picture = _pictures[_index];
+        var caption = $"{picture.Name}   ·   {_index + 1} of {_pictures.Count}";
+        _caption.Text = caption;
+        _message.Text = "";
+        if (!again) _preview.Source = null;
+        var box = _madeFor = Box();
+        _moving = false;
+
         try
         {
-            var file = await StorageFile.GetFileFromPathAsync(path);
-            using var stream = await file.OpenReadAsync();
-            var decoder = await BitmapDecoder.CreateAsync(stream);
-            if (isCurrent is not null && !isCurrent()) return;
+            var decoding = started ?? Decoder.DecodeAsync(picture.Read, box.Width, box.Height, shown: true, token);
+            if (!again && await Task.WhenAny(decoding, Task.Delay(600, token)) != decoding && !token.IsCancellationRequested) _message.Text = "Opening…";
+            var decoded = await decoding;
+            if (token.IsCancellationRequested) return;
+            _message.Text = "";
+            if (decoded.Status != PictureStatus.Ok)
+            {
+                _caption.Text = $"{caption}   ·   can't be shown";
+                _message.Text = Explain(decoded.Status);
+                return;
+            }
+            await PutAsync(_preview, decoded, token);
 
-            var (width, height) = ImagePreviewPlan.DecodeSize((int)decoder.PixelWidth, (int)decoder.PixelHeight, longestSide);
-            var bitmap = new BitmapImage();
-            if (width is { } w) bitmap.DecodePixelWidth = w;
-            if (height is { } h) bitmap.DecodePixelHeight = h;
-            bitmap.ImageFailed += (_, _) => onFailed?.Invoke();
-            bitmap.UriSource = new Uri(path);
-            target.Source = bitmap;
+            _moving = decoded.NextFrameMs > 0;
+            while (decoded.NextFrameMs > 0)
+            {
+                await Task.Delay(decoded.NextFrameMs, token);
+                decoded = await Decoder.NextFrameAsync(token);
+                // Another picture may have made the helper start afresh: begin this one again.
+                if (decoded.Status != PictureStatus.Ok) decoded = await Decoder.DecodeAsync(picture.Read, box.Width, box.Height, shown: true, token);
+                if (decoded.Status != PictureStatus.Ok) return;   // keep the last frame
+                await PutAsync(_preview, decoded, token);
+            }
         }
+        catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // Windows has no decoder for this file (WebP without its codec, a damaged file) or it can't be read.
-            onFailed?.Invoke();
+            if (!token.IsCancellationRequested) _message.Text = Explain(PictureStatus.Unreadable);
         }
+    }
+
+    private static string Explain(PictureStatus status) => status switch
+    {
+        PictureStatus.TooDemanding => "Arca didn't open this picture, because it would take too much memory or time. You can still see the others.",
+        PictureStatus.Unavailable => "Arca couldn't start the part of itself that opens pictures. Close this window and try again.",
+        _ => "This picture can't be shown. It is damaged, or a type Windows can't open. You can still see the others.",
+    };
+
+    /// <summary>Loads the side pictures that can be seen now, each once.</summary>
+    private void LoadVisibleSide()
+    {
+        if (_closed.IsCancellationRequested) return;
+        var (first, last) = ImagePreviewPlan.Visible(_side.Count, SideStep + SideGap, _sideScroll.VerticalOffset, _sideScroll.ViewportHeight);
+        for (int i = first; i <= last; i++)
+            if (_sideAsked.Add(i)) _ = LoadSideAsync(i);
+    }
+
+    private bool IsSideVisible(int index)
+    {
+        var (first, last) = ImagePreviewPlan.Visible(_side.Count, SideStep + SideGap, _sideScroll.VerticalOffset, _sideScroll.ViewportHeight);
+        return index >= first && index <= last;
+    }
+
+    private async Task LoadSideAsync(int index)
+    {
+        // Left behind by scrolling before its turn came: not needed now, and asked for again when it is back in view.
+        using var gone = CancellationTokenSource.CreateLinkedTokenSource(_closed.Token);
+        void Check(object? sender, ScrollViewerViewChangedEventArgs e) { if (!IsSideVisible(index)) gone.Cancel(); }
+        _sideScroll.ViewChanged += Check;
+        try
+        {
+            var decoded = await Decoder.DecodeAsync(_pictures[index].Read, ThumbnailLongestSide, ThumbnailLongestSide, shown: false, gone.Token);
+            if (decoded.Status == PictureStatus.Ok) await PutAsync(_side[index].Image, decoded, _closed.Token);
+            else
+                _side[index].Button.Content = new TextBlock { Text = "No preview", FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        }
+        catch (OperationCanceledException) { _sideAsked.Remove(index); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { /* a missing side picture is no reason to stop */ }
+        finally { _sideScroll.ViewChanged -= Check; }
+    }
+
+    private static async Task PutAsync(Image target, DecodedPicture picture, CancellationToken token)
+    {
+        using var bitmap = await Task.Run(() => SoftwareBitmap.CreateCopyFromBuffer(
+            picture.Pixels!.AsBuffer(), BitmapPixelFormat.Bgra8, picture.Width, picture.Height, BitmapAlphaMode.Premultiplied), token);
+        var source = new SoftwareBitmapSource();
+        await source.SetBitmapAsync(bitmap);
+        if (token.IsCancellationRequested) { source.Dispose(); return; }
+        var old = target.Source as SoftwareBitmapSource;
+        target.Source = source;
+        old?.Dispose();
     }
 
     private static void DeleteFolder(string folder)
