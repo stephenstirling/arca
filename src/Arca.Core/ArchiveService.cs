@@ -357,10 +357,31 @@ public static class ArchiveService
     public static MemoryResult ReadIntoMemory(
         string archivePath, IReadOnlyCollection<string> only, string? password, SafetyLimits limits, CancellationToken cancellationToken = default)
     {
-        var (set, format) = RequireReadable(archivePath);
-        if (format is ArchiveFormat.Iso or ArchiveFormat.Cab) throw new NotSupportedException("ISO and CAB files are read from disk.");
         var wanted = only.Select(ArchivePaths.Normalize).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var result = new MemoryResult();
+        result.AbortReason = ReadEach(archivePath, wanted.Contains, (path, name, content, problem) =>
+        {
+            if (content is not null) result.Files[path] = content;
+            else result.Skipped.Add(new SkippedEntry(name, problem!));
+            return true;
+        }, password, limits, long.MaxValue, cancellationToken);
+        return result;
+    }
+
+    /// <summary>
+    /// Goes through the archive once and hands over the files <paramref name="wanted"/> says yes to, each read into
+    /// memory. Returns why it stopped early, if it did.
+    /// </summary>
+    /// <param name="got">Path, name as stored, then the content, or null and what was wrong. Return false to stop.</param>
+    /// <param name="maxFile">A file longer than this is not kept: it comes with <see cref="TooLong"/> as its problem.</param>
+    internal static string? ReadEach(
+        string archivePath, Func<string, bool> wanted, Func<string, string, byte[]?, string?, bool> got, string? password,
+        SafetyLimits limits, long maxFile, CancellationToken cancellationToken)
+    {
+        var (set, format) = RequireReadable(archivePath);
+        if (format is ArchiveFormat.Iso or ArchiveFormat.Cab) throw new NotSupportedException("ISO and CAB files are read in another way.");
+        string? abortReason = null;
+        int handedOver = 0;
         var meter = new Meter(limits, set.TotalLength);
         var buffer = new byte[81920];
         int seen = 0;
@@ -370,20 +391,17 @@ public static class ArchiveService
             cancellationToken.ThrowIfCancellationRequested();
             if (++seen > limits.MaxEntries)
             {
-                result.AbortReason = $"Stopped: the archive holds more than {limits.MaxEntries:N0} entries.";
+                abortReason = $"Stopped: the archive holds more than {limits.MaxEntries:N0} entries.";
                 return false;
             }
             var name = EntryName(entry, set);
             var normalized = ArchivePaths.Normalize(name);
-            if (entry.IsDirectory || !wanted.Contains(normalized)) return true;
+            if (entry.IsDirectory || !wanted(normalized)) return true;
 
             var problem = EntryPathGuard.CheckName(name, out _) ?? LinkProblem(entry, format)
                 ?? (entry.IsEncrypted && string.IsNullOrEmpty(password) ? "it is password-protected and no password was given" : null);
             if (problem is not null)
-            {
-                result.Skipped.Add(new SkippedEntry(name, problem));
-                return true;
-            }
+                return got(normalized, name, null, problem);
 
             try
             {
@@ -397,38 +415,110 @@ public static class ArchiveService
                         cancellationToken.ThrowIfCancellationRequested();
                         if (meter.Add(n) is { } abort)
                         {
-                            result.AbortReason = abort;
+                            abortReason = abort;
                             return false;
                         }
+                        if (content.Length + n > maxFile) return got(normalized, name, null, TooLong);
                         content.Write(buffer, 0, n);
                         crc = Crc32.Update(crc, buffer.AsSpan(0, n));
                     }
                 }
                 if (ChecksumProblem(entry, format, Crc32.Finish(crc), content.Length) is { } damage) throw new InvalidDataException(damage);
-                result.Files[normalized] = content.ToArray();
+                handedOver++;
+                return got(normalized, name, content.ToArray(), null);
             }
             catch (OperationCanceledException) { throw; }
             catch (StalledArchiveException ex)
             {
-                result.AbortReason = "Stopped: " + ex.Message;
+                abortReason = "Stopped: " + ex.Message;
                 return false;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                result.Skipped.Add(new SkippedEntry(name, Reason(ex, entry, format)));
+                return got(normalized, name, null, Reason(ex, entry, format));
             }
-            return true;
         }
 
         try
         {
             WalkAskingForPassword(set, format, password, Handle, limits, passwordIsSuspect: false, cancellationToken: cancellationToken);
         }
-        catch (Exception ex) when (result.Files.Count > 0 && ex is InvalidDataException or NotSupportedException or EndOfStreamException)
+        catch (Exception ex) when (handedOver > 0 && ex is InvalidDataException or NotSupportedException or EndOfStreamException)
         {
-            result.AbortReason = "Stopped: " + ex.Message;
+            abortReason = "Stopped: " + ex.Message;
         }
-        return result;
+        return abortReason;
+    }
+
+    internal const string TooLong = "it is too long";
+
+    /// <summary>
+    /// Opens an archive whose files can be read in any order (see <see cref="ThumbnailPlan.CanJump"/>), to read pictures
+    /// one by one. The archive's file stays open until this is disposed.
+    /// </summary>
+    internal static JumpReader OpenForJumping(string archivePath, string? password, SafetyLimits limits, CancellationToken cancellationToken)
+    {
+        var (set, format) = RequireReadable(archivePath);
+        if (format == ArchiveFormat.Iso) return IsoArchiveService.OpenForJumping(archivePath, limits);
+        Stream? stream = set.Kind is VolumeKind.Split or VolumeKind.Single ? OpenWhole(set) : null;
+        IArchive? archive = null;
+        StallGuard? guard = null;
+        try
+        {
+            var options = new ReaderOptions { Password = password };
+            archive = stream is null ? ArchiveFactory.OpenArchive(set.OpenPath, options) : ArchiveFactory.OpenArchive(stream, options);
+            if (archive.Type == ArchiveType.Rar) guard = new StallGuard(limits.MaxStall, cancellationToken);
+            var opened = (archive, stream, guard);
+            var entries = new Dictionary<string, IEntry>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in archive.Entries.Take(limits.MaxEntries))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var name = EntryName(entry, set);
+                if (!entry.IsDirectory && EntryPathGuard.CheckName(name, out _) is null && LinkProblem(entry, format) is null)
+                    entries.TryAdd(ArchivePaths.Normalize(name), entry);
+            }
+
+            byte[]? Read(string path, long maxFile, CancellationToken token)
+            {
+                if (!entries.TryGetValue(path, out var entry)) throw new FileNotFoundException("The archive has no such file.");
+                Stream OpenEntry() => ((IArchiveEntry)entry).OpenEntryStream();
+                using var input = guard is null ? OpenEntry() : guard.Wrap(OpenEntry, entry.Size);
+                return ReadWhole(input, maxFile, token) is { } content
+                    ? ChecksumProblem(entry, format, Crc32.Finish(Crc32.Update(Crc32.Seed, content)), content.Length) is { } damage ? throw new InvalidDataException(damage) : content
+                    : null;
+            }
+
+            void Close()
+            {
+                bool abandoned = opened.guard?.Abandoned == true;
+                opened.guard?.Dispose();
+                if (!abandoned) opened.archive.Dispose();   // see WalkRar
+                opened.stream?.Dispose();
+            }
+            return new JumpReader(Read, Close);
+        }
+        catch
+        {
+            guard?.Dispose();
+            archive?.Dispose();
+            stream?.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Null when there is more than <paramref name="maxFile"/> bytes, counted as they come.</summary>
+    internal static byte[]? ReadWhole(Stream input, long maxFile, CancellationToken cancellationToken)
+    {
+        var content = new MemoryStream();
+        var buffer = new byte[81920];
+        int n;
+        while ((n = input.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (content.Length + n > maxFile) return null;
+            content.Write(buffer, 0, n);
+        }
+        return content.ToArray();
     }
 
     /// <summary>The CRC-32 the archive stores for a file, or 0 when it has none (or SharpCompress can't say).</summary>

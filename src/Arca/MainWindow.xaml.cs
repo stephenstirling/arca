@@ -58,7 +58,6 @@ public sealed partial class MainWindow : Window
         ResizeForDpi(1180, 760);
         _taskbar = new TaskbarProgress(WindowNative.GetWindowHandle(this));
 
-        EntryList.ItemsSource = _rows;
         Root.ActualThemeChanged += (_, _) => UpdateThemeChrome();
         ApplyTheme(_settings.Theme);
         SmartFolderItem.IsChecked = _settings.SmartFolder;
@@ -66,6 +65,7 @@ public sealed partial class MainWindow : Window
         ExplorerMenuItem.IsChecked = _settings.ExplorerMenu;
         ArchiveIndexer.RefreshInBackgroundIfDue(_settings);
         UpdateHeaders();
+        ApplyView(_settings.View);
         ShowArchive(null);
 
         // Closing with edits not yet saved into the archive asks first, like an editor would. Integra's --quit closes
@@ -81,6 +81,7 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _cts?.Cancel();   // closing the window (or Integra's --quit) stops a running job
+            _thumbs?.Open(null);
             StopWatchingEdits(null);
             _taskbar.Dispose();
         };
@@ -154,6 +155,8 @@ public sealed partial class MainWindow : Window
         StopWatchingEdits(listing?.ArchivePath);
         _listing = listing;
         _password = null;
+        _thumbs?.Open(listing);
+        if (listing is null) ImageGalleryWindow.EndHelperIfUnused();
         _root = listing is null ? null : ArchiveTree.Build(listing.Entries);
         _current = _root;
         FindBox.Text = "";
@@ -175,6 +178,7 @@ public sealed partial class MainWindow : Window
             PathText.Text = "No archive open";
             SetEnabled(UpButton, false);
             UpdateStatus();
+            RowsChanged();
             return;
         }
 
@@ -192,14 +196,15 @@ public sealed partial class MainWindow : Window
                       : _current.IsRoot ? archiveName
                       : archiveName + "\\" + _current.FullPath.Replace('/', '\\');
         SetEnabled(UpButton, !searching && !_current.IsRoot);
+        RowsChanged();
 
         if (select is not null)
         {
             var row = _rows.FirstOrDefault(r => r.Node == select);
             if (row is not null)
             {
-                EntryList.SelectedItem = row;
-                EntryList.ScrollIntoView(row);
+                FileList.SelectedItem = row;
+                FileList.ScrollIntoView(row);
             }
         }
         UpdateStatus();
@@ -282,7 +287,7 @@ public sealed partial class MainWindow : Window
     private static string Plural(int n, string word) => n == 1 ? word : word + "s";
 
     private List<ArchiveNode> SelectedNodes() =>
-        EntryList.SelectedItems.OfType<EntryRow>().Where(r => r.Node is not null).Select(r => r.Node!).ToList();
+        FileList.SelectedItems.OfType<EntryRow>().Where(r => r.Node is not null).Select(r => r.Node!).ToList();
 
     // ---------- Navigation ----------
 
@@ -313,13 +318,13 @@ public sealed partial class MainWindow : Window
 
     private void EntryList_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        var row = (e.OriginalSource as FrameworkElement)?.DataContext as EntryRow ?? EntryList.SelectedItem as EntryRow;
+        var row = (e.OriginalSource as FrameworkElement)?.DataContext as EntryRow ?? FileList.SelectedItem as EntryRow;
         if (row is not null) OpenRow(row);
     }
 
     private void EntryList_KeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == VirtualKey.Enter && EntryList.SelectedItems.Count == 1 && EntryList.SelectedItem is EntryRow row)
+        if (e.Key == VirtualKey.Enter && FileList.SelectedItems.Count == 1 && FileList.SelectedItem is EntryRow row)
         {
             OpenRow(row);
             e.Handled = true;
@@ -340,7 +345,7 @@ public sealed partial class MainWindow : Window
     {
         UpdateStatus();
         // The first click of a double-click is enough to get the picture helper ready.
-        if (EntryList.SelectedItem is EntryRow { Node: { IsFolder: false } node } && IsPreviewableImage(node.Name)) ImageGalleryWindow.Prepare();
+        if (FileList.SelectedItem is EntryRow { Node: { IsFolder: false } node } && IsPreviewableImage(node.Name)) ImageGalleryWindow.Prepare();
     }
 
     private void Header_Click(object sender, RoutedEventArgs e)
@@ -372,13 +377,13 @@ public sealed partial class MainWindow : Window
         if (e.Key == VirtualKey.Escape)
         {
             FindBox.Text = "";
-            EntryList.Focus(FocusState.Programmatic);
+            FileList.Focus(FocusState.Programmatic);
             e.Handled = true;
         }
         else if (e.Key == VirtualKey.Enter || e.Key == VirtualKey.Down)
         {
-            if (_rows.Count > 0 && EntryList.SelectedIndex < 0) EntryList.SelectedIndex = 0;
-            EntryList.Focus(FocusState.Programmatic);
+            if (_rows.Count > 0 && FileList.SelectedIndex < 0) FileList.SelectedIndex = 0;
+            FileList.Focus(FocusState.Programmatic);
             e.Handled = true;
         }
     }
@@ -1013,14 +1018,9 @@ public sealed partial class MainWindow : Window
         ShowMessage(InfoBarSeverity.Informational, "Select a file to view", "Pick a file in the list, then press View (or double-click it).");
     }
 
-    private static readonly HashSet<string> PreviewableImages = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".ico",
-    };
-
     private const int MaxPreviewImages = 100;
 
-    private static bool IsPreviewableImage(string name) => PreviewableImages.Contains(Path.GetExtension(name));
+    private static bool IsPreviewableImage(string name) => ThumbnailPlan.IsPicture(name) || ThumbnailPlan.NeedsWindowsExtension(name);
 
     /// <summary>
     /// Opens a bounded set of images from the current archive folder in the gallery. They are unpacked into Arca's private
@@ -1126,7 +1126,8 @@ public sealed partial class MainWindow : Window
             return;
         }
         if (node.IsEncrypted && !await EnsurePasswordAsync()) return;
-        if (IsPreviewableImage(node.Name))
+        // HEIC and AVIF need an extension from the Store. Without it, the file opens in whatever app is set for it, as before.
+        if (ThumbnailPlan.IsPicture(node.Name) || ThumbnailPlan.NeedsWindowsExtension(node.Name) && await CanOpenAsync(node.Name))
         {
             await PreviewImagesAsync(node);
             return;
@@ -1868,6 +1869,8 @@ public sealed partial class MainWindow : Window
     private void SetBusy(string? text)
     {
         _busy = text is not null;
+        if (_busy) _ = _thumbs?.PauseAsync();   // whatever Arca was asked to do comes before thumbnails
+        else _thumbs?.Resume(_password);
         BusyPanel.Visibility = _busy ? Visibility.Visible : Visibility.Collapsed;
         BusyText.Text = text ?? "";
         if (_busy)
@@ -2193,6 +2196,7 @@ public sealed partial class MainWindow : Window
         string? done = null;
         try
         {
+            if (_thumbs is not null) await _thumbs.PauseAsync();   // lets go of the archive's file, which is about to be replaced
             done = await Task.Run(() => work(progress, token), token);
         }
         catch (OperationCanceledException)
@@ -2219,8 +2223,8 @@ public sealed partial class MainWindow : Window
             var row = _rows.FirstOrDefault(r => r.Node is { } n && string.Equals(n.FullPath, path, StringComparison.OrdinalIgnoreCase));
             if (row is not null)
             {
-                EntryList.SelectedItem = row;
-                EntryList.ScrollIntoView(row);
+                FileList.SelectedItem = row;
+                FileList.ScrollIntoView(row);
             }
         }
         if (done is not null) ShowMessage(InfoBarSeverity.Success, "Done", done);
@@ -2283,8 +2287,8 @@ public sealed partial class MainWindow : Window
     {
         if (_listing is null) return;
         // Right-clicking a row that isn't selected acts on that row alone, as in File Explorer.
-        if ((e.OriginalSource as FrameworkElement)?.DataContext is EntryRow { IsParent: false } row && !EntryList.SelectedItems.Contains(row))
-            EntryList.SelectedItem = row;
+        if ((e.OriginalSource as FrameworkElement)?.DataContext is EntryRow { IsParent: false } row && !FileList.SelectedItems.Contains(row))
+            FileList.SelectedItem = row;
 
         var selection = SelectedNodes();
         bool editable = !_busy && EditProblem() is null;
@@ -2303,10 +2307,10 @@ public sealed partial class MainWindow : Window
         Item("New folder…", "\uE8F4", editable, NewFolder_Click);
         Item("Add files here…", "\uE8A5", editable, AddIntoFiles_Click);
 
-        if (e.TryGetPosition(EntryList, out var point))
-            menu.ShowAt(EntryList, new FlyoutShowOptions { Position = point });
+        if (e.TryGetPosition(FileList, out var point))
+            menu.ShowAt(FileList, new FlyoutShowOptions { Position = point });
         else
-            menu.ShowAt(EntryList);
+            menu.ShowAt(FileList);
         e.Handled = true;
     }
 
@@ -2346,6 +2350,7 @@ public sealed partial class MainWindow : Window
         e.Data.SetDataProvider(StandardDataFormats.StorageItems, async request =>
         {
             var deferral = request.GetDeferral();
+            DispatcherQueue.TryEnqueue(() => { _ = _thumbs?.PauseAsync(); });
             try
             {
                 var folder = Path.Combine(DragRoot, Guid.NewGuid().ToString("N"));
@@ -2372,6 +2377,7 @@ public sealed partial class MainWindow : Window
             }
             finally
             {
+                DispatcherQueue.TryEnqueue(() => { if (!_busy) _thumbs?.Resume(_password); });
                 deferral.Complete();
             }
         });

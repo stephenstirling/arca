@@ -18,7 +18,7 @@ public class PictureDecoderTests
     });
 
     private static Task<DecodedPicture> Ask(PictureDecoder decoder, char what, bool shown = false, CancellationToken cancel = default) =>
-        decoder.DecodeAsync(() => [(byte)what], 100, 100, shown, cancel);
+        decoder.DecodeAsync(() => [(byte)what], 100, 100, shown ? PictureUse.Shown : PictureUse.Side, cancel);
 
     [Theory]
     [InlineData('d', PictureStatus.Unreadable)]
@@ -59,7 +59,7 @@ public class PictureDecoderTests
         if (!OperatingSystem.IsWindows()) return;
         using var decoder = Decoder();
         var order = new List<int>();
-        Task Note(int which, bool shown) => decoder.DecodeAsync(() => { lock (order) order.Add(which); return [(byte)'g']; }, 100, 100, shown);
+        Task Note(int which, bool shown) => decoder.DecodeAsync(() => { lock (order) order.Add(which); return [(byte)'g']; }, 100, 100, shown ? PictureUse.Shown : PictureUse.Side);
         await Task.WhenAll(Note(1, false), Note(2, false), Note(3, true));   // all queued while the helper is still starting
 
         Assert.Equal([3, 1, 2], order);
@@ -73,7 +73,7 @@ public class PictureDecoderTests
         using var gone = new CancellationTokenSource();
         bool read = false;
         var working = Ask(decoder, 'h', shown: true, gone.Token);
-        var waiting = decoder.DecodeAsync(() => { read = true; return [(byte)'g']; }, 100, 100, false, gone.Token);
+        var waiting = decoder.DecodeAsync(() => { read = true; return [(byte)'g']; }, 100, 100, PictureUse.Side, gone.Token);
         gone.CancelAfter(500);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => working);

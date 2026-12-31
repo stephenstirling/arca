@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -16,6 +18,8 @@ internal static class PictureHelper
 {
     private const int LargestSide = 65_535;
     private const long MostPixels = 500_000_000;
+    private const int LargestThumbnailSide = 30_000;
+    private const long MostThumbnailPixels = 100_000_000;
     private const int MostMovingPixels = 4_000_000;   // a bigger moving picture is shown still
 
     private static MovingPicture? _moving;
@@ -41,6 +45,7 @@ internal static class PictureHelper
     {
         await WarmUpAsync();
         var head = new byte[PictureDecoder.RequestHeader];
+        bool inBackground = false;
         while (true)
         {
             pipe.ReadExactly(head);
@@ -49,12 +54,22 @@ internal static class PictureHelper
             var file = new byte[BinaryPrimitives.ReadInt32LittleEndian(head.AsSpan(12))];
             pipe.ReadExactly(file);
 
+            // Thumbnails are made in the background, so they give way to whatever else the PC is doing.
+            bool background = kind == PictureDecoder.Request.Thumbnail;
+            if (background != inBackground)
+            {
+                inBackground = background;
+                using var self = Process.GetCurrentProcess();
+                try { self.PriorityClass = background ? ProcessPriorityClass.BelowNormal : ProcessPriorityClass.Normal; }
+                catch (Win32Exception) { }
+            }
+
             DecodedPicture answer;
             try
             {
                 answer = kind == PictureDecoder.Request.NextFrame
                     ? _moving is null ? new DecodedPicture(PictureStatus.Unreadable) : await _moving.NextAsync()
-                    : await DecodeAsync(file, boxWidth, boxHeight, moving: kind == PictureDecoder.Request.Moving);
+                    : await DecodeAsync(file, boxWidth, boxHeight, moving: kind == PictureDecoder.Request.Moving, thumbnail: kind == PictureDecoder.Request.Thumbnail);
             }
             catch (Exception ex)
             {
@@ -86,13 +101,14 @@ internal static class PictureHelper
         catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException) { }
     }
 
-    private static async Task<DecodedPicture> DecodeAsync(byte[] file, int boxWidth, int boxHeight, bool moving)
+    private static async Task<DecodedPicture> DecodeAsync(byte[] file, int boxWidth, int boxHeight, bool moving, bool thumbnail = false)
     {
         if (moving) _moving = null;
         using var stream = new MemoryStream(file, writable: false).AsRandomAccessStream();
         var decoder = await BitmapDecoder.CreateAsync(stream);
         long width = decoder.PixelWidth, height = decoder.PixelHeight;
         if (width > LargestSide || height > LargestSide || width * height > MostPixels) return new DecodedPicture(PictureStatus.TooDemanding);
+        if (thumbnail && (width > LargestThumbnailSide || height > LargestThumbnailSide || width * height > MostThumbnailPixels)) return new DecodedPicture(PictureStatus.TooDemanding);
 
         if (moving && decoder.FrameCount > 1 && decoder.DecoderInformation.CodecId == BitmapDecoder.GifDecoderId
             && await MovingPicture.OpenAsync(file) is { } animation)

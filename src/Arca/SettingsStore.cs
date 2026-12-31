@@ -17,6 +17,12 @@ public sealed class ArcaSettings
     /// <summary>Show Arca's entries in File Explorer's right-click menu.</summary>
     public bool ExplorerMenu { get; set; } = true;
 
+    /// <summary>How the file list looks: "Details", "Medium" or "Large" (thumbnails).</summary>
+    public string View { get; set; } = "Details";
+
+    /// <summary>In Details, suggest thumbnails for folders that are mostly pictures. Closing the suggestion turns this off for good.</summary>
+    public bool SuggestThumbnails { get; set; } = true;
+
     /// <summary>Folders whose archives are indexed for Porta's "Search inside archives" (Options › Search inside archives).</summary>
     public List<string> IndexedFolders { get; set; } = [];
 

@@ -100,6 +100,25 @@
                 </MenuFlyoutItem>
                 <MenuFlyoutItem x:Name="DeleteMenuItem" Text="Delete from archive" Click="Delete_Click" />
             </MenuBarItem>
+            <MenuBarItem Title="View">
+                <RadioMenuFlyoutItem x:Name="ViewDetailsItem" Text="Details" GroupName="View" Tag="Details" Click="ViewMode_Click">
+                    <RadioMenuFlyoutItem.KeyboardAccelerators><KeyboardAccelerator Modifiers="Control,Shift" Key="Number6" /></RadioMenuFlyoutItem.KeyboardAccelerators>
+                </RadioMenuFlyoutItem>
+                <RadioMenuFlyoutItem x:Name="ViewMediumItem" Text="Medium thumbnails" GroupName="View" Tag="Medium" Click="ViewMode_Click">
+                    <RadioMenuFlyoutItem.KeyboardAccelerators><KeyboardAccelerator Modifiers="Control,Shift" Key="Number3" /></RadioMenuFlyoutItem.KeyboardAccelerators>
+                </RadioMenuFlyoutItem>
+                <RadioMenuFlyoutItem x:Name="ViewLargeItem" Text="Large thumbnails" GroupName="View" Tag="Large" Click="ViewMode_Click">
+                    <RadioMenuFlyoutItem.KeyboardAccelerators><KeyboardAccelerator Modifiers="Control,Shift" Key="Number2" /></RadioMenuFlyoutItem.KeyboardAccelerators>
+                </RadioMenuFlyoutItem>
+                <MenuFlyoutSeparator />
+                <MenuFlyoutSubItem Text="Sort by">
+                    <MenuFlyoutItem Text="Name" Tag="Name" Click="Header_Click" />
+                    <MenuFlyoutItem Text="Size" Tag="Size" Click="Header_Click" />
+                    <MenuFlyoutItem Text="Packed size" Tag="Packed" Click="Header_Click" />
+                    <MenuFlyoutItem Text="Type" Tag="Type" Click="Header_Click" />
+                    <MenuFlyoutItem Text="Modified" Tag="Modified" Click="Header_Click" />
+                </MenuFlyoutSubItem>
+            </MenuBarItem>
             <MenuBarItem Title="Options">
                 <MenuFlyoutSubItem Text="Theme">
                     <RadioMenuFlyoutItem x:Name="ThemeSystemItem" Text="Use Windows setting" GroupName="Theme" Tag="System" Click="ThemeItem_Click" />
@@ -186,6 +205,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Button x:Name="UpButton" Click="Up_Click" Width="40" Height="36" Padding="0" Background="Transparent" BorderThickness="0"
                     ToolTipService.ToolTip="Up one level (Backspace)" AutomationProperties.Name="Up one level">
@@ -199,13 +219,21 @@
                     <TextBlock x:Name="PathText" Text="No archive open" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </Border>
-            <TextBox x:Name="FindBox" Grid.Column="2" Width="240" MinHeight="36" PlaceholderText="Find in archive"
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" AutomationProperties.Name="View">
+                <ToggleButton x:Name="DetailsToggle" Tag="Details" Click="ViewMode_Click" Content="Details" Height="36" Padding="10,0" ToolTipService.ToolTip="A list with sizes and dates (Ctrl+Shift+6)" />
+                <ToggleButton x:Name="MediumToggle" Tag="Medium" Click="ViewMode_Click" Content="Medium" Height="36" Padding="10,0" ToolTipService.ToolTip="Medium thumbnails (Ctrl+Shift+3)" />
+                <ToggleButton x:Name="LargeToggle" Tag="Large" Click="ViewMode_Click" Content="Large" Height="36" Padding="10,0" ToolTipService.ToolTip="Large thumbnails (Ctrl+Shift+2)" />
+            </StackPanel>
+            <TextBox x:Name="FindBox" Grid.Column="3" Width="240" MinHeight="36" PlaceholderText="Find in archive"
                      TextChanged="FindBox_TextChanged" KeyDown="FindBox_KeyDown" AutomationProperties.Name="Find in archive" />
         </Grid>
 
         <!-- Messages and progress -->
         <StackPanel Grid.Row="4" Margin="8,0,8,0">
             <InfoBar x:Name="Bar" IsOpen="False" IsClosable="True" Margin="0,0,0,6" />
+            <InfoBar x:Name="ThumbBar" x:Load="False" IsOpen="False" IsClosable="True" Margin="0,0,0,6" CloseButtonClick="ThumbBar_CloseButtonClick">
+                <InfoBar.ActionButton><Button x:Name="ThumbBarButton" Click="ThumbBarButton_Click" /></InfoBar.ActionButton>
+            </InfoBar>
             <Grid x:Name="BusyPanel" Visibility="Collapsed" ColumnSpacing="12" Margin="0,0,0,6">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -224,7 +252,7 @@
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1,1,1,0">
             <Grid>
-                <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                <ScrollViewer x:Name="DetailsPane" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
                     <Grid MinWidth="980">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
@@ -301,6 +329,51 @@
                     </Grid>
                 </ScrollViewer>
 
+                <!-- Medium and Large thumbnails. Not built until first used, so opening Arca doesn't pay for it. -->
+                <GridView x:Name="ThumbGrid" x:Load="False" Padding="8" SelectionMode="Extended" IsDoubleTapEnabled="True"
+                          CanDragItems="True" DragItemsStarting="EntryList_DragItemsStarting" DragItemsCompleted="EntryList_DragItemsCompleted"
+                          ContextRequested="EntryList_ContextRequested"
+                          DoubleTapped="EntryList_DoubleTapped" SelectionChanged="EntryList_SelectionChanged"
+                          KeyDown="EntryList_KeyDown" AutomationProperties.Name="Files in the archive">
+                    <GridView.ItemsPanel>
+                        <ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal" CacheLength="1" /></ItemsPanelTemplate>
+                    </GridView.ItemsPanel>
+                    <GridView.ItemContainerStyle>
+                        <Style TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                            <Setter Property="Margin" Value="2" />
+                        </Style>
+                    </GridView.ItemContainerStyle>
+                    <GridView.ItemTemplate>
+                        <DataTemplate x:DataType="local:EntryRow">
+                            <Grid Padding="8,8,8,4" RowSpacing="6" Background="Transparent" ToolTipService.ToolTip="{x:Bind ToolTip}" AllowDrop="True" DragOver="EntryRow_DragOver" Drop="EntryRow_Drop">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="34" />
+                                </Grid.RowDefinitions>
+                                <Border Margin="4,12" CornerRadius="4" Background="{ThemeResource ControlFillColorSecondaryBrush}" Visibility="{x:Bind LoadingVisibility, Mode=OneWay}" />
+                                <Image Source="{x:Bind Icon}" Width="48" Height="48" Visibility="{x:Bind IconVisibility, Mode=OneWay}" />
+                                <Image Source="{x:Bind Thumb, Mode=OneWay}" Stretch="Uniform" Opacity="{x:Bind ThumbOpacity, Mode=OneWay}">
+                                    <Image.OpacityTransition><ScalarTransition Duration="0:0:0.15" /></Image.OpacityTransition>
+                                </Image>
+                                <Border Width="24" Height="24" CornerRadius="12" Margin="44,44,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        Visibility="{x:Bind BadgeVisibility, Mode=OneWay}" BorderThickness="1"
+                                        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}">
+                                    <FontIcon Glyph="{x:Bind BadgeGlyph, Mode=OneWay}" FontSize="12" />
+                                </Border>
+                                <FontIcon Glyph="&#xE7BA;" FontSize="14" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="{x:Bind WarnVisibility}"
+                                          Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.Name="Unsafe name" />
+                                <StackPanel Grid.Row="1">
+                                    <TextBlock Text="{x:Bind Name}" FontSize="12" MaxLines="{x:Bind NameLines, Mode=OneWay}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" TextAlignment="Center" />
+                                    <TextBlock Text="{x:Bind Note, Mode=OneWay}" FontSize="11" TextAlignment="Center" TextTrimming="CharacterEllipsis"
+                                               Visibility="{x:Bind NoteVisibility, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </GridView.ItemTemplate>
+                </GridView>
+
                 <StackPanel x:Name="EmptyPanel" Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <FontIcon Glyph="&#xE8B7;" FontSize="40" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                     <TextBlock Text="Drop an archive here to open it, or files and folders to pack them." HorizontalAlignment="Center"
@@ -318,9 +391,15 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock x:Name="SelectionText" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <TextBlock x:Name="TotalText" Grid.Column="1" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <StackPanel x:Name="ThumbProgress" x:Load="False" Grid.Column="1" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
+                <TextBlock x:Name="ThumbProgressText" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <ProgressBar x:Name="ThumbProgressBar" Width="90" VerticalAlignment="Center" />
+                <HyperlinkButton x:Name="ThumbStopButton" Content="Stop" FontSize="12" Padding="4,0" Click="ThumbStop_Click" AutomationProperties.Name="Stop making thumbnails" />
+            </StackPanel>
+            <TextBlock x:Name="TotalText" Grid.Column="2" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </Grid>
     </Grid>
 </Window>

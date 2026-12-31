@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Arca.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
@@ -5,7 +6,7 @@ using Microsoft.UI.Xaml.Media;
 namespace Arca;
 
 /// <summary>One line in the file list: a file, a folder, or ".." (up one level).</summary>
-public sealed class EntryRow
+public sealed class EntryRow : INotifyPropertyChanged
 {
     private EntryRow() { }
 
@@ -53,4 +54,32 @@ public sealed class EntryRow
     public Visibility LockVisibility { get; private init; } = Visibility.Collapsed;
     public Visibility WarnVisibility { get; private init; } = Visibility.Collapsed;
     public string ToolTip { get; private init; } = "";
+
+    /// <summary>What screen readers call the row.</summary>
+    public override string ToString() => Name;
+
+    // ---------- Only used by the thumbnail views ----------
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>The thumbnail, only while the row is on or near the screen.</summary>
+    public ImageSource? Thumb { get; private set; }
+
+    /// <summary>A small line under the name: why there is no thumbnail.</summary>
+    public string Note { get; private set; } = "";
+    public string BadgeGlyph { get; private set; } = "";
+    public Visibility BadgeVisibility => BadgeGlyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility NoteVisibility => Note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public int NameLines => Note.Length > 0 ? 1 : 2;
+    public double ThumbOpacity => Thumb is null ? 0 : 1;
+    public Visibility IconVisibility => Thumb is null && !IsLoading ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility LoadingVisibility => IsLoading ? Visibility.Visible : Visibility.Collapsed;
+    public bool IsLoading { get; private set; }
+
+    public void ShowThumb(ImageSource? thumb, bool loading = false, string note = "", string badge = "")
+    {
+        if (ReferenceEquals(thumb, Thumb) && loading == IsLoading && note == Note && badge == BadgeGlyph) return;
+        (Thumb, IsLoading, Note, BadgeGlyph) = (thumb, loading, note, badge);
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));   // all of the above at once
+    }
 }

@@ -15,6 +15,7 @@ while (true)
     switch ((char)file[0])
     {
         case 'g': Answer(PictureStatus.Ok, 2, 1, 8); break;                    // good
+        default: Answer(PictureStatus.Unreadable, 0, 0, 0); break;             // no picture at all
         case 'd': Answer(PictureStatus.Unreadable, 0, 0, 0); break;            // damaged
         case 'c': Environment.Exit(3); break;                                  // crashes
         case 'h': Thread.Sleep(Timeout.Infinite); break;                       // hangs
