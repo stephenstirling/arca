@@ -86,7 +86,12 @@ jobs:
           # What the installed Arca owns: "Open with", file types, File Explorer's menus, Send to, and its data folder.
           function Get-ArcaTraces {
             foreach ($key in 'HKCU\Software\Classes', 'HKCU\Software\Arca', 'HKCU\Software\RegisteredApplications') {
-              reg query $key /s /f Arca 2>$null | Where-Object { $_ -match 'Arca' -and $_ -notmatch 'Local Settings' }
+              # "Local Settings" is Windows' own cache, where it notes the name of every program that is started.
+              $in = ''
+              reg query $key /s /f Arca 2>$null | ForEach-Object {
+                if ($_ -like 'HKEY*') { $in = $_ }
+                if ($_ -match 'Arca' -and $in -notlike '*\Classes\Local Settings\*') { "$in | $_" }
+              }
             }
             Get-ChildItem ([Environment]::GetFolderPath('SendTo')) | ForEach-Object Name
             Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Arca') -Recurse -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName) $($_.LastWriteTimeUtc.Ticks)" }
