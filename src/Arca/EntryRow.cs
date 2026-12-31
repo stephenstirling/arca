@@ -34,9 +34,9 @@ public sealed class EntryRow : INotifyPropertyChanged
             Icon = ShellInfo.Icon(node.Name, folder),
             LockVisibility = node.IsEncrypted ? Visibility.Visible : Visibility.Collapsed,
             WarnVisibility = node.UnsafeReason is not null ? Visibility.Visible : Visibility.Collapsed,
-            ToolTip = node.UnsafeReason is not null ? "Unsafe name, will not be extracted: " + node.UnsafeReason
-                    : node.IsEncrypted ? "Password-protected"
-                    : node.FullPath.Replace('/', '\\'),
+            ToolTip = node.FullPath.Replace('/', '\\')
+                    + (node.UnsafeReason is not null ? "\nUnsafe name, will not be extracted: " + node.UnsafeReason
+                       : node.IsEncrypted ? "\nPassword-protected" : ""),
         };
     }
 

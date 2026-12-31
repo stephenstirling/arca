@@ -62,7 +62,10 @@ public sealed partial class MainWindow : Window
         ApplyTheme(_settings.Theme);
         SmartFolderItem.IsChecked = _settings.SmartFolder;
         KeepMarkItem.IsChecked = _settings.KeepInternetMark;
-        ExplorerMenuItem.IsChecked = _settings.ExplorerMenu;
+        ExplorerMenuItem.IsChecked = _settings.ExplorerMenu && !AppBuild.IsTestBuild;
+        ExplorerMenuItem.IsEnabled = DefaultAppsItem.IsEnabled = !AppBuild.IsTestBuild;
+        // As wide as the window, so that a long name is shortened instead of pushing the other columns out of it.
+        DetailsPane.SizeChanged += (_, e) => DetailsTable.Width = Math.Max(DetailsTable.MinWidth, e.NewSize.Width);
         ArchiveIndexer.RefreshInBackgroundIfDue(_settings);
         UpdateHeaders();
         ApplyView(_settings.View);
@@ -1079,7 +1082,7 @@ public sealed partial class MainWindow : Window
                 return;
             }
             var start = Math.Max(0, ready.FindIndex(x => ReferenceEquals(x.Node, selected)));
-            new ImageGalleryWindow(ready.Select(x => x.Picture).ToList(), start, inMemory ? null : temp).Activate();
+            new ImageGalleryWindow(ready.Select(x => x.Picture).ToList(), start, inMemory ? null : temp, Root).Activate();
             handedToGallery = true;   // the gallery deletes the folder when it closes
             if (abortReason is not null || ready.Count < images.Count)
                 ShowMessage(InfoBarSeverity.Warning, "Preview is limited", $"{ready.Count:N0} of {images.Count:N0} images were prepared. "
@@ -1337,7 +1340,7 @@ public sealed partial class MainWindow : Window
         return true;
     }
 
-    private static string ViewRoot => Path.Combine(Path.GetTempPath(), "Arca", "View");
+    private static string ViewRoot => Path.Combine(AppBuild.TempFolder, "View");
 
     /// <summary>Files opened with View are kept a day (the app may still have them open), then removed.</summary>
     private static void CleanOldViewFiles()
@@ -1573,7 +1576,7 @@ public sealed partial class MainWindow : Window
     private async void About_Click(object sender, RoutedEventArgs e)
     {
         var panel = new StackPanel { Spacing = 10 };
-        panel.Children.Add(new TextBlock { Text = "Version " + Cli.Version });
+        panel.Children.Add(new TextBlock { Text = "Version " + AppBuild.Line, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
         panel.Children.Add(new TextBlock
         {
             Text = "A free archive manager for Windows 11, part of the suite Integra installs and updates. No account, no telemetry.",
@@ -2316,7 +2319,7 @@ public sealed partial class MainWindow : Window
 
     // ---------- Dragging files out ----------
 
-    private static string DragRoot => Path.Combine(Path.GetTempPath(), "Arca", "Drag");
+    private static string DragRoot => Path.Combine(AppBuild.TempFolder, "Drag");
 
     /// <summary>
     /// Offers the dragged rows as files. Nothing is extracted until they are dropped somewhere (delayed rendering):

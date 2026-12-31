@@ -14,7 +14,7 @@ internal static class Associations
     public static void Register()
     {
         var exe = Environment.ProcessPath;
-        if (exe is null) return;
+        if (exe is null || AppBuild.IsTestBuild) return;   // Windows keeps pointing at the installed Arca
         try
         {
             bool changed = false;
@@ -96,6 +96,7 @@ internal static class Associations
     /// <summary>Applies the Explorer-menu setting now, rather than at the next start.</summary>
     public static void ApplyExplorerMenu(bool on)
     {
+        if (AppBuild.IsTestBuild) return;
         try
         {
             if (on) Register();
@@ -116,6 +117,7 @@ internal static class Associations
     /// <summary>Removes everything <see cref="Register"/> wrote. Leaves the user's own default choice alone, which Windows owns.</summary>
     public static void Unregister()
     {
+        if (AppBuild.IsTestBuild) return;   // what is registered is the installed Arca's
         var hkcu = Registry.CurrentUser;
         RemoveExplorerMenu();
         SparsePackage.Unregister();

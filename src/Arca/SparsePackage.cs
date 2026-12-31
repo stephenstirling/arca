@@ -12,11 +12,11 @@ namespace Arca;
 internal static class SparsePackage
 {
     private const string PackageName = "StephenStirling.Arca";
-    private static string LogPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arca", "explorer-integration.log");
+    private static string LogPath => Path.Combine(AppBuild.DataFolder, "explorer-integration.log");
 
     public static bool HasIdentityPackage => File.Exists(Path.Combine(AppContext.BaseDirectory, "Arca.Identity.msix"));
 
-    private static string MarkerPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arca", "explorer-location.txt");
+    private static string MarkerPath => Path.Combine(AppBuild.DataFolder, "explorer-location.txt");
 
     public static bool HasRegistrationMarker => File.Exists(MarkerPath);
 

@@ -130,7 +130,7 @@
                 <ToggleMenuFlyoutItem x:Name="KeepMarkItem" Text="Keep the &quot;downloaded from the internet&quot; mark" Click="Option_Click" />
                 <ToggleMenuFlyoutItem x:Name="ExplorerMenuItem" Text="Show Arca in File Explorer's right-click menu" Click="ExplorerMenu_Click" />
                 <MenuFlyoutSeparator />
-                <MenuFlyoutItem Text="Make Arca the default for archives…" Click="DefaultApps_Click" />
+                <MenuFlyoutItem x:Name="DefaultAppsItem" Text="Make Arca the default for archives…" Click="DefaultApps_Click" />
                 <MenuFlyoutItem Text="Search inside archives…" Click="SearchInsideArchives_Click" />
             </MenuBarItem>
             <MenuBarItem Title="Help">
@@ -253,14 +253,14 @@
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1,1,1,0">
             <Grid>
                 <ScrollViewer x:Name="DetailsPane" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
-                    <Grid MinWidth="980">
+                    <Grid x:Name="DetailsTable" MinWidth="928" HorizontalAlignment="Left">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <Grid Padding="14,4,14,4" ColumnSpacing="24" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" MinWidth="220" />
+                                <ColumnDefinition Width="*" MinWidth="140" />
                                 <ColumnDefinition Width="110" />
                                 <ColumnDefinition Width="110" />
                                 <ColumnDefinition Width="180" />
@@ -291,7 +291,7 @@
                                 <DataTemplate x:DataType="local:EntryRow">
                                     <Grid ColumnSpacing="24" ToolTipService.ToolTip="{x:Bind ToolTip}" AllowDrop="True" DragOver="EntryRow_DragOver" Drop="EntryRow_Drop">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" MinWidth="220" />
+                                            <ColumnDefinition Width="*" MinWidth="140" />
                                             <ColumnDefinition Width="110" />
                                             <ColumnDefinition Width="110" />
                                             <ColumnDefinition Width="180" />

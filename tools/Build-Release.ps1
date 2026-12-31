@@ -30,8 +30,11 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 
 Write-Host "== Publishing $name"
 dotnet publish (Join-Path $repo 'src/Arca') -c Release -r win-x64 --self-contained true `
-    -p:Version=$Version -p:IncludeSourceRevisionInInformationalVersion=false -o $stage
+    -p:Version=$Version -p:ArcaRelease=true -p:IncludeSourceRevisionInInformationalVersion=false -o $stage
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
+# A test build doesn't register itself with Windows and keeps separate settings, so it must never be released.
+$says = (& (Join-Path $stage 'Arca.exe') --version | Out-String).Trim()
+if ($says -ne "Arca $Version") { throw "This isn't a release build: --version says '$says', not 'Arca $Version'." }
 
 # Build the native IExplorerCommand COM server used by Windows 11 File Explorer.
 $vswhere = Join-Path "${env:ProgramFiles(x86)}" "Microsoft Visual Studio/Installer/vswhere.exe"

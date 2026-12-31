@@ -7,6 +7,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 using Windows.Graphics.Imaging;
@@ -67,7 +68,8 @@ public sealed class ImageGalleryWindow : Window
 
     /// <param name="startIndex">Which picture to open on.</param>
     /// <param name="cacheFolder">Deleted when the window closes; null leaves the files alone.</param>
-    public ImageGalleryWindow(IReadOnlyList<GalleryPicture> pictures, int startIndex, string? cacheFolder)
+    /// <param name="like">The gallery is dark or light when this is, and changes with it.</param>
+    public ImageGalleryWindow(IReadOnlyList<GalleryPicture> pictures, int startIndex, string? cacheFolder, FrameworkElement like)
     {
         if (pictures.Count == 0) throw new ArgumentException("At least one image is required.", nameof(pictures));
         _pictures = pictures.ToList();
@@ -90,7 +92,17 @@ public sealed class ImageGalleryWindow : Window
 
         ExtendsContentIntoTitleBar = false;
 
-        var root = new Grid { Margin = new Thickness(16), ColumnSpacing = 16, RowSpacing = 12 };
+        // From XAML, because only there does a colour follow the theme (and Windows' contrast themes).
+        var root = (Grid)XamlReader.Load("<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Background='{ThemeResource SolidBackgroundFillColorBaseBrush}'/>");
+        (root.Padding, root.ColumnSpacing, root.RowSpacing) = (new Thickness(16), 16, 12);
+        void FollowTheme(FrameworkElement sender, object? args)
+        {
+            root.RequestedTheme = like.ActualTheme;
+            AppWindow.TitleBar.PreferredTheme = like.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+        }
+        FollowTheme(like, null);
+        like.ActualThemeChanged += FollowTheme;
+        Closed += (_, _) => like.ActualThemeChanged -= FollowTheme;
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });

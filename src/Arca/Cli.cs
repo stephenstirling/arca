@@ -19,7 +19,7 @@ internal static class Cli
             return IndexArchives(args);
         if (args.Any(a => a.Equals("--version", StringComparison.OrdinalIgnoreCase)))
         {
-            Print($"Arca {Version}");
+            Print("Arca " + AppBuild.Line);
             return 0;
         }
         if (args.Any(a => a.Equals("--status", StringComparison.OrdinalIgnoreCase)))
@@ -184,7 +184,7 @@ internal static class Cli
         try
         {
             Associations.Unregister();
-            Print("Arca removed from Open with and Default apps.");
+            Print(AppBuild.IsTestBuild ? "This is a test build, which is never registered. Nothing was changed." : "Arca removed from Open with and Default apps.");
             return 0;
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)

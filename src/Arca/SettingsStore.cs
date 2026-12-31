@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Arca;
 
-/// <summary>Arca's few settings. Saved in %LOCALAPPDATA%\Arca\settings.json, which updates and uninstalls leave alone.</summary>
+/// <summary>Arca's few settings. Saved in %LOCALAPPDATA%\Arca\settings.json, which updates and uninstalls leave alone. (A test build has its own: <see cref="AppBuild"/>.)</summary>
 public sealed class ArcaSettings
 {
     /// <summary>"System", "Light" or "Dark".</summary>
@@ -32,7 +32,7 @@ public sealed class ArcaSettings
 
 public static class SettingsStore
 {
-    private static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arca");
+    private static string Folder => AppBuild.DataFolder;
     private static string FilePath => Path.Combine(Folder, "settings.json");
 
     public static ArcaSettings Load()

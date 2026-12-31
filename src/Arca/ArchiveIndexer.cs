@@ -11,8 +11,7 @@ namespace Arca;
 internal static class ArchiveIndexer
 {
     /// <summary>Where Porta reads the catalog (Porta's Services/ArchiveCatalogSearch.cs).</summary>
-    public static string CatalogPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arca", "catalog.db");
+    public static string CatalogPath => Path.Combine(AppBuild.DataFolder, "catalog.db");
 
     /// <summary>A background refresh at start-up waits at least this long after the last one.</summary>
     public static readonly TimeSpan RefreshEvery = TimeSpan.FromHours(6);

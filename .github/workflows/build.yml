@@ -25,6 +25,8 @@ jobs:
 
       # Same publish as the release, so a problem there shows up here first.
       - name: Publish (self-contained, win-x64)
+        env:
+          ARCA_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: dotnet publish src/Arca -c Release -r win-x64 --self-contained true -o "${{ runner.temp }}/arca-build"
 
       # Windows 11 loads the modern context-menu handler as a native IExplorerCommand COM server.
@@ -81,7 +83,18 @@ jobs:
           $version = (& $exe --version | Out-String).Trim()
           Write-Host "Arca.exe --version: '$version' (exit code $LASTEXITCODE)"
 
-          $log = Join-Path $env:LOCALAPPDATA 'Arca/crash.log'
+          # What the installed Arca owns: "Open with", file types, File Explorer's menus, Send to, and its data folder.
+          function Get-ArcaTraces {
+            foreach ($key in 'HKCU\Software\Classes', 'HKCU\Software\Arca', 'HKCU\Software\RegisteredApplications') {
+              reg query $key /s /f Arca 2>$null | Where-Object { $_ -match 'Arca' -and $_ -notmatch 'Local Settings' }
+            }
+            Get-ChildItem ([Environment]::GetFolderPath('SendTo')) | ForEach-Object Name
+            Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Arca') -Recurse -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName) $($_.LastWriteTimeUtc.Ticks)" }
+            Get-AppxPackage StephenStirling.Arca | ForEach-Object PackageFullName
+          }
+          $before = (Get-ArcaTraces | Out-String)
+
+          $log = Join-Path $env:LOCALAPPDATA 'Arca test build/crash.log'
           Remove-Item $log -ErrorAction SilentlyContinue
           $start = (Get-Date).AddSeconds(-2)
           $p = Start-Process $exe -PassThru
@@ -96,6 +109,12 @@ jobs:
             ForEach-Object { Write-Host "----- $($_.ProviderName) -----"; Write-Host $_.Message }
 
           if (-not $alive -or (Test-Path $log)) { throw 'Arca did not start cleanly; the reason is printed above.' }
+
+          & $exe --unregister | Out-Host
+          $after = (Get-ArcaTraces | Out-String)
+          if ($after -ne $before) { throw "A test build must leave Windows and the installed Arca alone. Before:`n$before`nAfter:`n$after" }
+          Write-Host 'This test build left "Open with", File Explorer and the installed Arca alone.'
+          $global:LASTEXITCODE = 0
 
       # Unsigned, for trying a pull request on a PC before it is merged. Kept 7 days.
       - name: Keep the build (unsigned)
