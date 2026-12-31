@@ -193,10 +193,10 @@ public sealed class ThumbnailLoader(Func<PictureDecoder> decoder)
     }
 
     /// <summary>The first picture in view, or just below, that has no thumbnail yet.</summary>
-    private ArchiveNode? Next()
+    private ArchiveNode? Next(string? except = null)
     {
         for (int i = _first; i <= Math.Min(_last + _ahead, _rows.Count - 1); i++)
-            if (_rows[i] is { } node && IsWanted(node) && !_made.ContainsKey(node.FullPath)) return node;
+            if (_rows[i] is { } node && IsWanted(node) && !_made.ContainsKey(node.FullPath) && node.FullPath != except) return node;
         return null;
     }
 
@@ -236,14 +236,22 @@ public sealed class ThumbnailLoader(Func<PictureDecoder> decoder)
         lock (_gate) if (password is null) MarkLocked();
         Changed?.Invoke(null);
         JumpReader? reader = null;
+        string? decoding = null;   // one picture is decoded while the next is unpacked
+        Task decoded = Task.CompletedTask;
         try
         {
             while (true)
             {
                 ArchiveNode? node;
-                lock (_gate) node = Next();
+                lock (_gate) node = Next(except: decoding);
                 if (node is null)
                 {
+                    if (decoding is not null)
+                    {
+                        await decoded.ConfigureAwait(false);
+                        decoding = null;
+                        continue;
+                    }
                     if (await _news.WaitAsync(KeepOpen, cancel).ConfigureAwait(false)) continue;
                     lock (_gate)
                     {
@@ -258,24 +266,35 @@ public sealed class ThumbnailLoader(Func<PictureDecoder> decoder)
                     Keep(node.FullPath, known, cancel);
                     continue;
                 }
-                Thumbnail made;
+                byte[]? content;
                 try
                 {
                     reader ??= ArchiveService.OpenForJumping(listing.ArchivePath, password, SafetyLimits.Default, cancel);
-                    var content = reader.Read(node.FullPath, ThumbnailPlan.LongestFile, cancel);
-                    made = content is null ? new Thumbnail(ThumbnailState.TooBig) : await DecodeAsync(content, cancel).ConfigureAwait(false);
+                    content = reader.Read(node.FullPath, ThumbnailPlan.LongestFile, cancel);
                 }
                 catch (Exception ex) when (reader is not null && ex is not (OperationCanceledException or OutOfMemoryException or StalledArchiveException))
                 {
-                    made = new Thumbnail(node.IsEncrypted ? ThumbnailState.Locked : ThumbnailState.Damaged);
+                    Keep(node.FullPath, new Thumbnail(node.IsEncrypted ? ThumbnailState.Locked : ThumbnailState.Damaged), cancel);
+                    continue;
                 }
-                Keep(node.FullPath, made, cancel);
+                if (content is null)
+                {
+                    Keep(node.FullPath, new Thumbnail(ThumbnailState.TooBig), cancel);
+                    continue;
+                }
+                await decoded.ConfigureAwait(false);
+                decoding = node.FullPath;
+                decoded = DecodeAndKeepAsync(node.FullPath, content);
             }
         }
         finally
         {
             reader?.Dispose();
+            try { await decoded.ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
         }
+
+        async Task DecodeAndKeepAsync(string path, byte[] content) => Keep(path, await DecodeAsync(content, cancel).ConfigureAwait(false), cancel);
     }
 
     private async Task PassAsync(ArchiveListing listing, string? password, long mostBytes, CancellationToken cancel)
