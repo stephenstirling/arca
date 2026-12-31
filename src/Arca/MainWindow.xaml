@@ -231,7 +231,7 @@
         <!-- Messages and progress -->
         <StackPanel Grid.Row="4" Margin="8,0,8,0">
             <InfoBar x:Name="Bar" IsOpen="False" IsClosable="True" Margin="0,0,0,6" />
-            <InfoBar x:Name="ThumbBar" IsOpen="False" IsClosable="True" Margin="0,0,0,6" CloseButtonClick="ThumbBar_CloseButtonClick">
+            <InfoBar x:Name="ThumbBar" IsOpen="False" Visibility="{x:Bind ThumbBar.IsOpen, Mode=OneWay}" IsClosable="True" Margin="0,0,0,6" CloseButtonClick="ThumbBar_CloseButtonClick">
                 <InfoBar.ActionButton><Button x:Name="ThumbBarButton" Click="ThumbBarButton_Click" /></InfoBar.ActionButton>
             </InfoBar>
             <Grid x:Name="BusyPanel" Visibility="Collapsed" ColumnSpacing="12" Margin="0,0,0,6">
