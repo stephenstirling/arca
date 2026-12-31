@@ -7,6 +7,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 using Windows.Graphics.Imaging;
@@ -22,7 +23,7 @@ public sealed record GalleryPicture(string Name, Func<byte[]> Read);
 /// </summary>
 public sealed class ImageGalleryWindow : Window
 {
-    private static PictureDecoder? _decoder;   // one for all galleries, so its memory allowance covers them together
+    private static PictureDecoder? _decoder;   // one for all galleries and the thumbnails, so its memory allowance covers them together
     private static int _open;
     private static DispatcherQueueTimer? _idle;   // ends a helper that was started ahead but not needed
 
@@ -43,7 +44,7 @@ public sealed class ImageGalleryWindow : Window
     private (int Width, int Height) _madeFor;   // the box the shown picture was made for
     private bool _moving;
 
-    private static PictureDecoder Decoder => _decoder ??= new PictureDecoder(Environment.ProcessPath!);
+    internal static PictureDecoder Decoder => _decoder ??= new PictureDecoder(Environment.ProcessPath!);
 
     /// <summary>Starts the helper while the pictures are still being unpacked, so the first one doesn't wait for it.</summary>
     public static void Prepare()
@@ -62,14 +63,13 @@ public sealed class ImageGalleryWindow : Window
     /// <summary>Ends the helper when no gallery is using it.</summary>
     public static void EndHelperIfUnused()
     {
-        if (_open > 0) return;
-        _decoder?.Dispose();
-        _decoder = null;
+        if (_open == 0) _decoder?.Rest();
     }
 
     /// <param name="startIndex">Which picture to open on.</param>
     /// <param name="cacheFolder">Deleted when the window closes; null leaves the files alone.</param>
-    public ImageGalleryWindow(IReadOnlyList<GalleryPicture> pictures, int startIndex, string? cacheFolder)
+    /// <param name="like">The gallery is dark or light when this is, and changes with it.</param>
+    public ImageGalleryWindow(IReadOnlyList<GalleryPicture> pictures, int startIndex, string? cacheFolder, FrameworkElement like)
     {
         if (pictures.Count == 0) throw new ArgumentException("At least one image is required.", nameof(pictures));
         _pictures = pictures.ToList();
@@ -88,11 +88,21 @@ public sealed class ImageGalleryWindow : Window
         // Building the window takes a moment, which the helper can use to make the first picture.
         startIndex = Math.Clamp(startIndex, 0, _pictures.Count - 1);
         var firstBox = Box();
-        var started = Decoder.DecodeAsync(_pictures[startIndex].Read, firstBox.Width, firstBox.Height, shown: true, _closed.Token);
+        var started = Decoder.DecodeAsync(_pictures[startIndex].Read, firstBox.Width, firstBox.Height, PictureUse.Shown, _closed.Token);
 
         ExtendsContentIntoTitleBar = false;
 
-        var root = new Grid { Margin = new Thickness(16), ColumnSpacing = 16, RowSpacing = 12 };
+        // From XAML, because only there does a colour follow the theme (and Windows' contrast themes).
+        var root = (Grid)XamlReader.Load("<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Background='{ThemeResource SolidBackgroundFillColorBaseBrush}'/>");
+        (root.Padding, root.ColumnSpacing, root.RowSpacing) = (new Thickness(16), 16, 12);
+        void FollowTheme(FrameworkElement sender, object? args)
+        {
+            root.RequestedTheme = like.ActualTheme;
+            AppWindow.TitleBar.PreferredTheme = like.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+        }
+        FollowTheme(like, null);
+        like.ActualThemeChanged += FollowTheme;
+        Closed += (_, _) => like.ActualThemeChanged -= FollowTheme;
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -197,7 +207,7 @@ public sealed class ImageGalleryWindow : Window
 
         try
         {
-            var decoding = started ?? Decoder.DecodeAsync(picture.Read, box.Width, box.Height, shown: true, token);
+            var decoding = started ?? Decoder.DecodeAsync(picture.Read, box.Width, box.Height, PictureUse.Shown, token);
             if (!again && await Task.WhenAny(decoding, Task.Delay(600, token)) != decoding && !token.IsCancellationRequested) _message.Text = "Opening…";
             var decoded = await decoding;
             if (token.IsCancellationRequested) return;
@@ -216,7 +226,7 @@ public sealed class ImageGalleryWindow : Window
                 await Task.Delay(decoded.NextFrameMs, token);
                 decoded = await Decoder.NextFrameAsync(token);
                 // Another picture may have made the helper start afresh: begin this one again.
-                if (decoded.Status != PictureStatus.Ok) decoded = await Decoder.DecodeAsync(picture.Read, box.Width, box.Height, shown: true, token);
+                if (decoded.Status != PictureStatus.Ok) decoded = await Decoder.DecodeAsync(picture.Read, box.Width, box.Height, PictureUse.Shown, token);
                 if (decoded.Status != PictureStatus.Ok) return;   // keep the last frame
                 await PutAsync(_preview, decoded, token);
             }
@@ -258,7 +268,7 @@ public sealed class ImageGalleryWindow : Window
         _sideScroll.ViewChanged += Check;
         try
         {
-            var decoded = await Decoder.DecodeAsync(_pictures[index].Read, ThumbnailLongestSide, ThumbnailLongestSide, shown: false, gone.Token);
+            var decoded = await Decoder.DecodeAsync(_pictures[index].Read, ThumbnailLongestSide, ThumbnailLongestSide, PictureUse.Side, gone.Token);
             if (decoded.Status == PictureStatus.Ok) await PutAsync(_side[index].Image, decoded, _closed.Token);
             else
                 _side[index].Button.Content = new TextBlock { Text = "No preview", FontSize = 12, TextWrapping = TextWrapping.Wrap };

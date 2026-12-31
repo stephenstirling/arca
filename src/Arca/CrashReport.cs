@@ -13,8 +13,7 @@ internal static class CrashReport
 
     private const uint MB_ICONERROR = 0x10;
 
-    public static string LogPath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arca", "crash.log");
+    public static string LogPath => Path.Combine(AppBuild.DataFolder, "crash.log");
 
     private static int _shown;
 

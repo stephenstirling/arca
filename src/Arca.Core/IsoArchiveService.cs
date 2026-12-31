@@ -92,6 +92,31 @@ internal static class IsoArchiveService
         };
     }
 
+    /// <summary>Opens the image to read pictures one by one. Its file stays open until this is disposed.</summary>
+    internal static JumpReader OpenForJumping(string archivePath, SafetyLimits limits)
+    {
+        var stream = OpenImage(archivePath);
+        try
+        {
+            var fs = Open(archivePath, stream);
+            var known = Enumerate(fs, limits.MaxEntries, out _).Where(e => !e.IsDirectory && EntryPathGuard.CheckName(e.Path, out _) is null)
+                .Select(e => ArchivePaths.Normalize(e.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return new JumpReader(
+                (path, maxFile, token) =>
+                {
+                    if (!known.Contains(path)) throw new FileNotFoundException("The image has no such file.");
+                    using var input = fs.OpenFile(ToDiscPath(path), FileMode.Open, FileAccess.Read);
+                    return ArchiveService.ReadWhole(input, maxFile, token);
+                },
+                () => { fs.Dispose(); stream.Dispose(); });
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+    }
+
     internal static bool NeedsWrapperFolder(string archivePath)
     {
         using var stream = OpenImage(archivePath);

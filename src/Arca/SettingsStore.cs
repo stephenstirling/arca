@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Arca;
 
-/// <summary>Arca's few settings. Saved in %LOCALAPPDATA%\Arca\settings.json, which updates and uninstalls leave alone.</summary>
+/// <summary>Arca's few settings. Saved in %LOCALAPPDATA%\Arca\settings.json, which updates and uninstalls leave alone. (A test build has its own: <see cref="AppBuild"/>.)</summary>
 public sealed class ArcaSettings
 {
     /// <summary>"System", "Light" or "Dark".</summary>
@@ -17,6 +17,12 @@ public sealed class ArcaSettings
     /// <summary>Show Arca's entries in File Explorer's right-click menu.</summary>
     public bool ExplorerMenu { get; set; } = true;
 
+    /// <summary>How the file list looks: "Details", "Medium" or "Large" (thumbnails).</summary>
+    public string View { get; set; } = "Details";
+
+    /// <summary>In Details, suggest thumbnails for folders that are mostly pictures. Closing the suggestion turns this off for good.</summary>
+    public bool SuggestThumbnails { get; set; } = true;
+
     /// <summary>Folders whose archives are indexed for Porta's "Search inside archives" (Options › Search inside archives).</summary>
     public List<string> IndexedFolders { get; set; } = [];
 
@@ -26,7 +32,7 @@ public sealed class ArcaSettings
 
 public static class SettingsStore
 {
-    private static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arca");
+    private static string Folder => AppBuild.DataFolder;
     private static string FilePath => Path.Combine(Folder, "settings.json");
 
     public static ArcaSettings Load()

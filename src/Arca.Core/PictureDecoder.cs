@@ -21,6 +21,17 @@ public enum PictureStatus
 /// <param name="NextFrameMs">For a moving picture, how long to show this frame; 0 for a still one.</param>
 public sealed record DecodedPicture(PictureStatus Status, int Width = 0, int Height = 0, byte[]? Pixels = null, int NextFrameMs = 0);
 
+/// <summary>What a picture is for. That decides which goes first, and how much it may ask for.</summary>
+public enum PictureUse
+{
+    /// <summary>Open in the viewer: goes first.</summary>
+    Shown,
+    /// <summary>A small one beside it.</summary>
+    Side,
+    /// <summary>A thumbnail in the file list: goes last, with tighter limits.</summary>
+    Thumbnail,
+}
+
 /// <summary>Ceilings for everything the picture helper does.</summary>
 public sealed record PictureLimits
 {
@@ -32,6 +43,9 @@ public sealed record PictureLimits
 
     /// <summary>Longest a side picture may take.</summary>
     public TimeSpan MaxSideTime { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>Longest a thumbnail may take.</summary>
+    public TimeSpan MaxThumbnailTime { get; init; } = TimeSpan.FromSeconds(5);
 }
 
 /// <summary>
@@ -50,15 +64,15 @@ public sealed class PictureDecoder(string helperExe, PictureLimits? limits = nul
     /// <summary>No picture is ever sent back larger than this on either side.</summary>
     public const int LargestAnswer = 4096;
 
-    public enum Request { Still = 1, Moving = 2, NextFrame = 3 }
+    public enum Request { Still = 1, Moving = 2, NextFrame = 3, Thumbnail = 4 }
 
-    private sealed class Job(Request kind, Func<byte[]>? read, int boxWidth, int boxHeight, bool shown, CancellationToken cancel)
+    private sealed class Job(Request kind, Func<byte[]>? read, int boxWidth, int boxHeight, PictureUse use, CancellationToken cancel)
     {
         public Request Kind { get; } = kind;
         public Func<byte[]>? Read { get; } = read;
         public int BoxWidth { get; } = Math.Clamp(boxWidth, 1, LargestAnswer);
         public int BoxHeight { get; } = Math.Clamp(boxHeight, 1, LargestAnswer);
-        public bool Shown { get; } = shown;
+        public PictureUse Use { get; } = use;
         public CancellationToken Cancel { get; } = cancel;
         public TaskCompletionSource<DecodedPicture> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -66,21 +80,69 @@ public sealed class PictureDecoder(string helperExe, PictureLimits? limits = nul
     private readonly PictureLimits _limits = limits ?? new PictureLimits();
     private readonly object _gate = new();
     private readonly List<Job> _waiting = [];
-    private bool _working, _disposed;
+    private bool _working, _disposed, _resting;
     private Helper? _helper;
 
     /// <summary>Starts the helper ahead of the first picture, so that one doesn't wait for it.</summary>
     public void Warm() => _ = Enqueue(null);
 
+    /// <summary>
+    /// Whether Windows can open this type of picture (.heic, .heif or .avif, by extension). It needs Microsoft's extensions
+    /// from the Store for those, so the helper tries a tiny one-colour sample, once per run of Arca.
+    /// </summary>
+    public Task<bool> CanOpenAsync(string name)
+    {
+        bool avif = Path.GetExtension(name).Equals(".avif", StringComparison.OrdinalIgnoreCase);
+        lock (Known)
+        {
+            if (Known.TryGetValue(avif, out var known) && !(known.IsCompleted && !known.IsCompletedSuccessfully)) return known;
+            return Known[avif] = TryAsync(Convert.FromBase64String(avif ? SampleAvif : SampleHeic));
+        }
+
+        async Task<bool> TryAsync(byte[] sample)
+        {
+            var answer = await DecodeAsync(() => sample, 16, 16, PictureUse.Side).ConfigureAwait(false);
+            if (answer.Status == PictureStatus.Unavailable) throw new InvalidOperationException("The picture helper couldn't be started.");
+            return answer.Status == PictureStatus.Ok;
+        }
+    }
+
+    private static readonly Dictionary<bool, Task<bool>> Known = new();
+
+    private const string SampleAvif =
+        "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAA" +
+        "EAAAETAAAAKwAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAQAAAAEAAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwA" +
+        "AAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAM21kYXQSAAoJGBV//aICGg0IMhwcR4eF3dNNNMLAAADPyinHcbKsqQA6SFlSD+fw";
+
+    private const string SampleHeic =
+        "AAAAIGZ0eXBoZWljAAAAAG1pZjFoZWljbWlhZk1pSEIAAAF6bWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAADhpaW5mAAAAAAACAAAAFWluZm" +
+        "UCAAAAAAEAAGh2YzEAAAAAFWluZmUCAAABAAIAAEV4aWYAAAAALGlsb2MAAAAARAAAAgABAAAAAQAAAeIAAAAiAAIAAAABAAACBAAAAEYAAADBaXBycAAAAKNpcGNvAAAAFGlzcGUAAAAAAAAAQAAA" +
+        "AEAAAAB3aHZjQwEBQAAAALAAAAAAAAPwAPz9+PgBAAsDoAABABhAAQwB//8BQAAAAwCwAAADAAADAAMqAkChAAEAKkIBAQFAAAADALAAAAMAAAMAA6AggQXKk7cuTcBDQIEAAAMAZAAAAwBkCKIAAQ" +
+        "AHRAHAcYCbIAAAABBwaXhpAAAAAAMICAgAAAAWaXBtYQAAAAAAAAABAAEDAYIDAAAAGmlyZWYAAAAAAAAADmNkc2MAAgABAAEAAABAZnJlZQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcG1kYXQAAAAeKAGvC8AapcviF//zp9lusXOw6weLXb0Re7BYAHNAAAAAAElJKgAIAAAAAwAaAQUAAQAAADIAAAAbAQUAAQAAADoAAAAoAQMAAQAAAA" +
+        "IAAAAAAAAAYAAAAAEAAABgAAAAAQAAAA==";
+
+    /// <summary>Ends the helper once nothing is waiting for it. The next picture starts a new one.</summary>
+    public void Rest()
+    {
+        lock (_gate)
+        {
+            if (_disposed || (_helper is null && !_working)) return;
+            _resting = true;
+            if (_working) return;
+            _working = true;
+            _ = Task.Run(WorkAsync);
+        }
+    }
+
     /// <param name="read">Gives the picture file's bytes. Called off the caller's thread, just before they are needed.</param>
     /// <param name="boxWidth">The picture is made to fit this box, in pixels, and never enlarged. (A moving one keeps its own size.)</param>
-    /// <param name="shown">The picture being shown, as opposed to a side picture: it goes first and may take longer.</param>
-    public Task<DecodedPicture> DecodeAsync(Func<byte[]> read, int boxWidth, int boxHeight, bool shown, CancellationToken cancel = default) =>
-        Enqueue(new Job(shown ? Request.Moving : Request.Still, read, boxWidth, boxHeight, shown, cancel));
+    public Task<DecodedPicture> DecodeAsync(Func<byte[]> read, int boxWidth, int boxHeight, PictureUse use, CancellationToken cancel = default) =>
+        Enqueue(new Job(use switch { PictureUse.Shown => Request.Moving, PictureUse.Side => Request.Still, _ => Request.Thumbnail }, read, boxWidth, boxHeight, use, cancel));
 
     /// <summary>The next frame of the moving picture shown last. <see cref="PictureStatus.Unreadable"/> when the helper no longer has it.</summary>
     public Task<DecodedPicture> NextFrameAsync(CancellationToken cancel = default) =>
-        Enqueue(new Job(Request.NextFrame, null, LargestAnswer, LargestAnswer, true, cancel));
+        Enqueue(new Job(Request.NextFrame, null, LargestAnswer, LargestAnswer, PictureUse.Shown, cancel));
 
     /// <summary>The helper's process id while it is running (for tests).</summary>
     internal int? HelperId => _helper?.Id;
@@ -105,6 +167,7 @@ public sealed class PictureDecoder(string helperExe, PictureLimits? limits = nul
         while (true)
         {
             Job? job = null;
+            bool rest = false;
             lock (_gate)
             {
                 foreach (var gone in _waiting.Where(j => j.Cancel.IsCancellationRequested).ToList())
@@ -114,9 +177,26 @@ public sealed class PictureDecoder(string helperExe, PictureLimits? limits = nul
                 }
                 if (_helper is not null || _disposed)
                 {
-                    job = _waiting.LastOrDefault(j => j.Shown) ?? _waiting.FirstOrDefault();
-                    if (job is null || _disposed) { _working = false; return; }
-                    _waiting.Remove(job);
+                    job = _waiting.LastOrDefault(j => j.Use == PictureUse.Shown) ?? _waiting.MinBy(j => j.Use);
+                    rest = job is null && _resting && !_disposed;
+                    if (!rest && (job is null || _disposed)) { _working = false; return; }
+                    if (job is not null) _waiting.Remove(job);
+                }
+                else if (_resting && _waiting.Count == 0)
+                {
+                    (_resting, _working) = (false, false);
+                    return;
+                }
+                if (job is not null || rest) _resting = false;
+            }
+            if (rest)
+            {
+                await DropHelperAsync().ConfigureAwait(false);
+                lock (_gate)
+                {
+                    if (_waiting.Count > 0 && !_disposed) continue;
+                    _working = false;
+                    return;
                 }
             }
 
@@ -157,7 +237,7 @@ public sealed class PictureDecoder(string helperExe, PictureLimits? limits = nul
         try { file = job.Read?.Invoke() ?? []; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (new DecodedPicture(PictureStatus.Unreadable), true); }
 
-        using var stop = new CancellationTokenSource(job.Shown ? _limits.MaxTime : _limits.MaxSideTime);
+        using var stop = new CancellationTokenSource(job.Use switch { PictureUse.Shown => _limits.MaxTime, PictureUse.Side => _limits.MaxSideTime, _ => _limits.MaxThumbnailTime });
         // Most pictures finish within moments; only one that doesn't is worth a new helper when the user moves on.
         using var movedOn = job.Cancel.Register(() => { try { stop.CancelAfter(250); } catch (ObjectDisposedException) { } });
         try

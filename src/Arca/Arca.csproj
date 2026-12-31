@@ -46,4 +46,23 @@
     <!-- Arca's MIT licence goes beside Arca.exe: the licence asks for its notice to travel with every copy. -->
     <None Include="..\..\LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <!-- What About shows for a test build (AppBuild.cs): the commit and build time. Only tools/Build-Release.ps1 sets
+       ArcaRelease; every other build is a test build. ARCA_COMMIT: a pull request's build runs on a merge of its own, not on the branch's commit. -->
+  <Target Name="ArcaBuildInfo" BeforeTargets="GetAssemblyAttributes">
+    <Exec Command="git rev-parse --short HEAD" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low"
+          StandardErrorImportance="low" WorkingDirectory="$(MSBuildProjectDirectory)">
+      <Output TaskParameter="ConsoleOutput" PropertyName="ArcaCommit" />
+      <Output TaskParameter="ExitCode" PropertyName="ArcaCommitExit" />
+    </Exec>
+    <PropertyGroup>
+      <ArcaCommit Condition="'$(ArcaCommitExit)' != '0'"></ArcaCommit>
+      <ArcaCommit Condition="'$(ARCA_COMMIT)' != ''">$(ARCA_COMMIT.Substring(0, 7))</ArcaCommit>
+    </PropertyGroup>
+    <ItemGroup>
+      <AssemblyMetadata Include="Release" Value="true" Condition="'$(ArcaRelease)' == 'true'" />
+      <AssemblyMetadata Include="Commit" Value="$(ArcaCommit)" Condition="'$(ArcaCommit)' != ''" />
+      <AssemblyMetadata Include="BuildTime" Value="$([System.DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" />
+    </ItemGroup>
+  </Target>
 </Project>

@@ -62,7 +62,9 @@ internal static class Integra
     }
 
     /// <summary>One line for About and the Updates dialog: who keeps this copy of Arca up to date.</summary>
-    public static string UpdatesNote => InstalledThisCopy
+    public static string UpdatesNote => AppBuild.IsTestBuild
+        ? "This is a test build. Nothing updates it, and it leaves your installed Arca, its settings and File Explorer alone."
+        : InstalledThisCopy
         ? "Updates come from Integra, which installed Arca. It checks for new versions and installs them."
         : ExePath() is not null
             ? "Arca doesn't update itself. Install it from Integra to get new versions automatically."
