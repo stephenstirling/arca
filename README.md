@@ -89,7 +89,10 @@ included in each release) for anything.
 ## For Integra
 
 `integra-app.json` describes Arca the same way Porta's does. Switches: `Arca.exe --version`, `--status`, `--quit`
-(see `src/Arca/Cli.cs`). Settings live in `%LocalAppData%\Arca`, which updates and uninstalls leave alone.
+(see `src/Arca/Cli.cs`). After installing, updating or going back a version, Integra runs `Arca.exe --register`
+(`registerCommand`), which points "Open with", Default apps, File Explorer's menus and "Send to" at that version without
+opening a window; `--unregister` takes them away. Only the copy Integra lists as installed registers itself, and an older
+one that is still started hands its files to it. Settings live in `%LocalAppData%\Arca`, which updates and uninstalls leave alone.
 Releases are signed by the release workflow with the certificate from `tools/New-SigningCert.ps1`, kept in the
 `ARCA_SIGNING_PFX_BASE64` and `ARCA_SIGNING_PFX_PASSWORD` repository secrets. Its thumbprint is in `integra-app.json`
 and above; a release whose signature doesn't match is refused.

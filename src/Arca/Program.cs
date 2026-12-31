@@ -21,6 +21,9 @@ public static class Program
 
         if (Cli.TryRun(args) is int exitCode) return exitCode;
 
+        // An older version Integra kept, still started by an old "Open with" entry or shortcut: the installed one takes over.
+        if (InstalledCopy.TryHandOver(args)) return 0;
+
         // Files dropped onto an archive in File Explorer (src/Arca.Shell/ArchiveDropHandler.cpp): --drop-onto "archive" "list".
         if (args.Length == 3 && args[0].Equals("--drop-onto", StringComparison.OrdinalIgnoreCase) && File.Exists(args[1]))
         {

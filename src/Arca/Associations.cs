@@ -5,21 +5,26 @@ using Microsoft.Win32;
 namespace Arca;
 
 /// <summary>
-/// Writes <see cref="FileAssociations.Plan"/> to the registry. Runs on every start because Integra installs each
-/// version into its own folder: re-registering points Windows at the copy that is running now.
+/// Writes <see cref="FileAssociations.Plan"/> to the registry. Integra installs each version into its own folder and runs
+/// <c>Arca.exe --register</c> to point Windows at it; every start does the same, in case that didn't happen.
 /// </summary>
 internal static class Associations
 {
-    /// <summary>Registers this Arca.exe. Best-effort: a failure leaves Arca working, just not offered by Windows.</summary>
-    public static void Register()
+    /// <summary>
+    /// Registers this Arca.exe, unless Integra lists another copy as the installed one. Best-effort: a failure (false)
+    /// leaves Arca working, just not offered by Windows.
+    /// </summary>
+    public static bool Register()
     {
         var exe = Environment.ProcessPath;
-        if (exe is null || AppBuild.IsTestBuild) return;   // Windows keeps pointing at the installed Arca
+        if (exe is null || AppBuild.IsTestBuild) return false;   // Windows keeps pointing at the installed Arca
+        if (!InstalledCopy.MayRegister(exe)) return false;
         try
         {
-            bool changed = false;
+            // "Open with" first: the rest can take longer (the modern menu starts PowerShell).
+            bool changed = Write(FileAssociations.Plan(exe));
             var settings = SettingsStore.Load();
-            var plan = FileAssociations.Plan(exe).ToList();
+            var plan = new List<RegistryEntry>();
             if (settings.ExplorerMenu)
             {
                 plan.Add(new RegistryEntry(FileAssociations.ShellExecutableKey, "Executable", exe));
@@ -28,7 +33,7 @@ internal static class Associations
                 var alreadyRegistered = SparsePackage.IsRegisteredHere;
                 if (SparsePackage.EnsureRegistered())
                 {
-                    changed = RemoveLegacyExplorerMenu() | !alreadyRegistered;
+                    changed |= RemoveLegacyExplorerMenu() | !alreadyRegistered;
                 }
                 else
                 {
@@ -50,23 +55,33 @@ internal static class Associations
             }
             else
             {
-                changed = RemoveExplorerMenu();
+                changed |= RemoveExplorerMenu();
                 if (SparsePackage.HasRegistrationMarker) SparsePackage.Unregister();
                 SendToIntegration.Unregister();
             }
-            foreach (var entry in plan)
-            {
-                using var key = Registry.CurrentUser.CreateSubKey(entry.Key, writable: true);
-                if (key.GetValue(entry.Name) as string == entry.Value) continue;
-                key.SetValue(entry.Name, entry.Value, RegistryValueKind.String);
-                changed = true;
-            }
+            changed |= Write(plan);
             // Explorer caches associations; without this the new entry appears only after sign-out.
             if (changed) NotifyShell();
+            return true;
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
         {
+            return false;
         }
+    }
+
+    /// <summary>Writes the values that aren't there yet; true when there were any.</summary>
+    private static bool Write(IReadOnlyList<RegistryEntry> entries)
+    {
+        bool changed = false;
+        foreach (var entry in entries)
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(entry.Key, writable: true);
+            if (key.GetValue(entry.Name) as string == entry.Value) continue;
+            key.SetValue(entry.Name, entry.Value, RegistryValueKind.String);
+            changed = true;
+        }
+        return changed;
     }
 
     /// <summary>Removes the previous registry-based menu entries, leaving the sparse-package integration intact.</summary>
@@ -120,7 +135,6 @@ internal static class Associations
         if (AppBuild.IsTestBuild) return;   // what is registered is the installed Arca's
         var hkcu = Registry.CurrentUser;
         RemoveExplorerMenu();
-        SparsePackage.Unregister();
         SendToIntegration.Unregister();
         hkcu.DeleteSubKeyTree(FileAssociations.ProgIdKey, throwOnMissingSubKey: false);
         hkcu.DeleteSubKeyTree(FileAssociations.ApplicationKey, throwOnMissingSubKey: false);
@@ -137,6 +151,7 @@ internal static class Associations
             using var key = hkcu.OpenSubKey(FileAssociations.OpenWithProgidsKey(ext), writable: true);
             key?.DeleteValue(FileAssociations.ProgId, throwOnMissingValue: false);
         }
+        SparsePackage.Unregister();   // last: it starts PowerShell, and Integra allows an uninstall only so long
         NotifyShell();
     }
 

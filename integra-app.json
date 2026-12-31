@@ -13,6 +13,7 @@
   "installDir": "%LocalAppData%\\Programs\\Arca",
   "dataDir": "%LocalAppData%\\Arca",
   "stopCommand": "Arca.exe --quit",
+  "registerCommand": "Arca.exe --register",
   "uninstall": {
     "stop": true,
     "removeDirs": ["installDir"],
