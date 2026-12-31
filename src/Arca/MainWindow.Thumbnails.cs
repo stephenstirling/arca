@@ -25,7 +25,7 @@ public sealed partial class MainWindow
     private bool ShowsThumbnails => _settings.View != "Details";
 
     /// <summary>The list in use: rows with details, or tiles.</summary>
-    private ListViewBase FileList => ShowsThumbnails && ThumbGrid is not null ? ThumbGrid : EntryList;
+    private ListViewBase FileList => ShowsThumbnails ? ThumbGrid : EntryList;
 
     private void ViewMode_Click(object sender, RoutedEventArgs e)
     {
@@ -53,7 +53,6 @@ public sealed partial class MainWindow
         DetailsPane.Visibility = ShowsThumbnails ? Visibility.Collapsed : Visibility.Visible;
         // Only the list in use has the rows, so the other costs nothing.
         EntryList.ItemsSource = ShowsThumbnails ? null : _rows;
-        if (ThumbGrid is null) return;
         ThumbGrid.Visibility = ShowsThumbnails ? Visibility.Visible : Visibility.Collapsed;
         ThumbGrid.ItemsSource = ShowsThumbnails ? _rows : null;
         SizeTiles();
@@ -61,8 +60,6 @@ public sealed partial class MainWindow
 
     private void StartThumbnails()
     {
-        Root.FindName(nameof(ThumbGrid));
-        Root.FindName(nameof(ThumbProgress));
         _thumbs = new ThumbnailLoader(() => ImageGalleryWindow.Decoder);
         _thumbs.Changed += path => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => ThumbnailChanged(path));
         _thumbs.Open(_listing);
@@ -73,7 +70,7 @@ public sealed partial class MainWindow
         _look.Interval = TimeSpan.FromMilliseconds(50);
         _look.IsRepeating = false;
         _look.Tick += (_, _) => Look();
-        ThumbGrid!.Loaded += (_, _) =>
+        ThumbGrid.Loaded += (_, _) =>
         {
             SizeTiles();
             if (_thumbScroll is null && FindScroll(ThumbGrid) is { } scroll)
@@ -98,7 +95,7 @@ public sealed partial class MainWindow
 
     private void SizeTiles()
     {
-        if (ThumbGrid?.ItemsPanelRoot is not ItemsWrapGrid panel) return;
+        if (ThumbGrid.ItemsPanelRoot is not ItemsWrapGrid panel) return;
         int tile = _settings.View == "Large" ? LargeTile : MediumTile;
         panel.ItemWidth = tile + 24;
         panel.ItemHeight = tile + 60;   // the picture, two lines of name, and the space around them
@@ -134,7 +131,7 @@ public sealed partial class MainWindow
     /// <summary>Tells the loader what is in view, and gives the tiles there what is ready.</summary>
     private void Look()
     {
-        if (_thumbs is null || !ShowsThumbnails || _listing is null || ThumbGrid?.ItemsPanelRoot is not ItemsWrapGrid panel) return;
+        if (_thumbs is null || !ShowsThumbnails || _listing is null || ThumbGrid.ItemsPanelRoot is not ItemsWrapGrid panel) return;
         if (panel.ItemWidth is double.NaN) SizeTiles();
         int first = panel.FirstVisibleIndex, last = panel.LastVisibleIndex;
         if (first < 0 || last < 0) return;
@@ -160,7 +157,7 @@ public sealed partial class MainWindow
 
         var progress = ShowsThumbnails ? _thumbs.Progress : null;
         bool working = progress is not null || ShowsThumbnails && !_busy && _thumbs.IsWorking;
-        ThumbProgress!.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
+        ThumbProgress.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
         ThumbProgressBar.Visibility = ThumbStopButton.Visibility = progress is null ? Visibility.Collapsed : Visibility.Visible;
         ThumbProgressText.Text = progress is { } p ? $"Making thumbnails: {p.Done:N0} of {p.Total:N0}" : "Loading thumbnails…";
         if (progress is { } bar) (ThumbProgressBar.Maximum, ThumbProgressBar.Value) = (Math.Max(1, bar.Total), bar.Done);
@@ -233,7 +230,7 @@ public sealed partial class MainWindow
             _suggesting = ThumbnailPlan.IsMostlyPictures(pictures, files);
         }
         if (_suggesting) ShowThumbBar("This folder is mostly pictures.", "Show thumbnails", "Don't suggest this again");
-        else if (ThumbBar is not null) ThumbBar.IsOpen = false;
+        else ThumbBar.IsOpen = false;
     }
 
     private void OfferLongPass(bool offer)
@@ -241,7 +238,7 @@ public sealed partial class MainWindow
         if (_suggesting) return;
         if (offer && !_offerClosed)
             ShowThumbBar($"Thumbnails need {ArchiveService.FormatBytes(_thumbs!.BytesToRead)} of this solid archive to be unpacked first. Arca can do that in the background.", "Load thumbnails", "Close");
-        else if (ThumbBar is not null) ThumbBar.IsOpen = false;
+        else ThumbBar.IsOpen = false;
         if (!offer) _offerClosed = false;
     }
 
@@ -249,8 +246,7 @@ public sealed partial class MainWindow
 
     private void ShowThumbBar(string text, string action, string close)
     {
-        if (ThumbBar is null) Root.FindName(nameof(ThumbBar));
-        ThumbBar!.Message = text;
+        ThumbBar.Message = text;
         ThumbBarButton.Content = action;
         ToolTipService.SetToolTip(ThumbBar, null);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(ThumbBar, close);

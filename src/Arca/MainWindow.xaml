@@ -231,7 +231,7 @@
         <!-- Messages and progress -->
         <StackPanel Grid.Row="4" Margin="8,0,8,0">
             <InfoBar x:Name="Bar" IsOpen="False" IsClosable="True" Margin="0,0,0,6" />
-            <InfoBar x:Name="ThumbBar" x:Load="False" IsOpen="False" IsClosable="True" Margin="0,0,0,6" CloseButtonClick="ThumbBar_CloseButtonClick">
+            <InfoBar x:Name="ThumbBar" IsOpen="False" IsClosable="True" Margin="0,0,0,6" CloseButtonClick="ThumbBar_CloseButtonClick">
                 <InfoBar.ActionButton><Button x:Name="ThumbBarButton" Click="ThumbBarButton_Click" /></InfoBar.ActionButton>
             </InfoBar>
             <Grid x:Name="BusyPanel" Visibility="Collapsed" ColumnSpacing="12" Margin="0,0,0,6">
@@ -329,8 +329,8 @@
                     </Grid>
                 </ScrollViewer>
 
-                <!-- Medium and Large thumbnails. Not built until first used, so opening Arca doesn't pay for it. -->
-                <GridView x:Name="ThumbGrid" x:Load="False" Padding="8" SelectionMode="Extended" IsDoubleTapEnabled="True"
+                <!-- Medium and Large thumbnails. Has no rows until first used, so opening Arca doesn't pay for it. -->
+                <GridView x:Name="ThumbGrid" Visibility="Collapsed" Padding="8" SelectionMode="Extended" IsDoubleTapEnabled="True"
                           CanDragItems="True" DragItemsStarting="EntryList_DragItemsStarting" DragItemsCompleted="EntryList_DragItemsCompleted"
                           ContextRequested="EntryList_ContextRequested"
                           DoubleTapped="EntryList_DoubleTapped" SelectionChanged="EntryList_SelectionChanged"
@@ -394,7 +394,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock x:Name="SelectionText" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <StackPanel x:Name="ThumbProgress" x:Load="False" Grid.Column="1" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
+            <StackPanel x:Name="ThumbProgress" Grid.Column="1" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
                 <TextBlock x:Name="ThumbProgressText" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <ProgressBar x:Name="ThumbProgressBar" Width="90" VerticalAlignment="Center" />
                 <HyperlinkButton x:Name="ThumbStopButton" Content="Stop" FontSize="12" Padding="4,0" Click="ThumbStop_Click" AutomationProperties.Name="Stop making thumbnails" />
