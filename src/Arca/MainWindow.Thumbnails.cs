@@ -81,6 +81,7 @@ public sealed partial class MainWindow
             LookSoon();
         };
         ThumbGrid.SizeChanged += (_, _) => LookSoon();
+        ThumbGrid.ContainerContentChanging += (_, _) => LookSoon();   // tiles are laid out a few at a time
     }
 
     private static ScrollViewer? FindScroll(DependencyObject parent)
@@ -237,12 +238,15 @@ public sealed partial class MainWindow
     {
         if (_suggesting) return;
         if (offer && !_offerClosed)
-            ShowThumbBar($"Thumbnails need {ArchiveService.FormatBytes(_thumbs!.BytesToRead)} of this solid archive to be unpacked first. Arca can do that in the background.", "Load thumbnails", "Close");
+            ShowThumbBar($"Thumbnails need {ArchiveService.FormatBytes(_thumbs!.BytesToRead)} of this solid archive to be unpacked first. That could take about {SecondsFor(_thumbs.BytesToRead)} seconds.", "Load thumbnails", "Close");
         else ThumbBar.IsOpen = false;
         if (!offer) _offerClosed = false;
     }
 
     private bool _offerClosed;
+
+    /// <summary>A rough guess, at 20 MB a second: 7z archives of photos unpack at about that speed.</summary>
+    private static long SecondsFor(long bytes) => Math.Max(5, (long)Math.Round(bytes / 20e6 / 5) * 5);
 
     private void ShowThumbBar(string text, string action, string close)
     {

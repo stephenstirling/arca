@@ -59,7 +59,7 @@ public sealed class ThumbnailLoader(Func<PictureDecoder> decoder)
     /// <summary>Pictures done and expected while going through a solid archive; null otherwise.</summary>
     public (int Done, int Total)? Progress { get { lock (_gate) return _progress; } }
 
-    public bool IsWorking { get { lock (_gate) return _active && !_paused && Next() is not null; } }
+    public bool IsWorking { get { lock (_gate) return _active && !_paused && WillLoad && Next() is not null; } }
 
     /// <summary>False when pictures without a thumbnail stay that way for now: too long a pass, not allowed yet, or stopped.</summary>
     public bool WillLoad
@@ -121,13 +121,13 @@ public sealed class ThumbnailLoader(Func<PictureDecoder> decoder)
         Wake();
     }
 
-    /// <summary>The user stopped a pass. What is ready stays.</summary>
+    /// <summary>The user stopped a pass. What is ready stays, and <see cref="Allow"/> can start it again.</summary>
     public void StopPass()
     {
         lock (_gate)
         {
             _cancel?.Cancel();
-            (_passStopped, _passAllowed, _progress) = (true, false, null);
+            (_passStopped, _passAllowed, _askFirst, _progress) = (true, false, true, null);
         }
         Changed?.Invoke(null);
     }

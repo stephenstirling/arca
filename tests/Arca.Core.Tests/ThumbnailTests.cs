@@ -40,10 +40,10 @@ public sealed class ThumbnailTests : IDisposable
         return path;
     }
 
-    private string Pack(CreateFormat format, int pictures, string? password = null)
+    private string Pack(CreateFormat format, int pictures, string? password = null, string content = "good ")
     {
         var folder = Directory.CreateDirectory(Path.Combine(_dir, "in")).FullName;
-        for (int i = 0; i < pictures; i++) File.WriteAllText(Path.Combine(folder, $"p{i:000}.jpg"), "good " + i);
+        for (int i = 0; i < pictures; i++) File.WriteAllText(Path.Combine(folder, $"p{i:000}.jpg"), content + i);
         File.WriteAllText(Path.Combine(folder, "notes.txt"), "not a picture");
         var archive = Path.Combine(_dir, "packed" + ArchiveWriter.Extension(format));
         ArchiveWriter.Create(archive, Directory.GetFiles(folder), new CreateOptions { Format = format, Password = password });
@@ -143,6 +143,22 @@ public sealed class ThumbnailTests : IDisposable
 
         Assert.All(_made, p => Assert.Equal(ThumbnailState.Ready, loader.Get(p)!.State));
         Assert.Null(loader.Get("notes.txt"));
+    }
+
+    [Fact]
+    public async Task A_stopped_pass_ends_and_can_be_started_again()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var loader = Loader();
+        Show(loader, Pack(CreateFormat.SevenZip, 5, content: "hangs "));
+        loader.Look(0, 3, 1);
+        await Until(() => loader.Progress is not null);
+        loader.StopPass();
+        Assert.True(loader is { IsWorking: false, WillLoad: false, AskFirst: true, Progress: null });
+
+        loader.Allow();
+        await Until(() => loader.Progress is not null);
+        Assert.True(loader is { IsWorking: true, AskFirst: false });
     }
 
     [Theory]
