@@ -18,13 +18,22 @@ public static class ImagePreviewPlan
     }
 
     /// <summary>
-    /// Which one decode size to ask for so the longer side is at most <paramref name="longestSide"/>. Setting only one of the
-    /// two keeps the picture's proportions; setting both stretches it to a box. Null for both means decode at full size,
-    /// because the picture is already small enough and must not be enlarged.
+    /// Which of <paramref name="count"/> equal rows, each <paramref name="step"/> high, are at least partly in view.
+    /// <c>Last</c> is before <c>First</c> when there are none.
     /// </summary>
-    public static (int? Width, int? Height) DecodeSize(int width, int height, int longestSide)
+    public static (int First, int Last) Visible(int count, double step, double offset, double height)
     {
-        if (width <= 0 || height <= 0 || Math.Max(width, height) <= longestSide) return (null, null);
-        return width >= height ? (longestSide, null) : (null, longestSide);
+        if (count <= 0 || height <= 0) return (0, -1);
+        int first = Math.Clamp((int)Math.Floor(offset / step), 0, count - 1);
+        int last = Math.Clamp((int)Math.Ceiling((offset + height) / step) - 1, first, count - 1);
+        return (first, last);
+    }
+
+    /// <summary>The size at which a picture fits a box with its proportions kept. A smaller picture keeps its own size.</summary>
+    public static (int Width, int Height) Fit(int width, int height, int boxWidth, int boxHeight)
+    {
+        double scale = Math.Min((double)boxWidth / width, (double)boxHeight / height);
+        if (scale >= 1) return (width, height);
+        return (Math.Clamp((int)Math.Round(width * scale), 1, boxWidth), Math.Clamp((int)Math.Round(height * scale), 1, boxHeight));
     }
 }

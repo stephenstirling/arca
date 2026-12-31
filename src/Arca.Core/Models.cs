@@ -106,6 +106,14 @@ public sealed class ExtractResult
     public bool Completed => AbortReason is null;
 }
 
+/// <summary>Files read into memory only (see <see cref="ArchiveService.ReadIntoMemory"/>), by their path in the archive.</summary>
+public sealed class MemoryResult
+{
+    public Dictionary<string, byte[]> Files { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<SkippedEntry> Skipped { get; } = new();
+    public string? AbortReason { get; set; }
+}
+
 /// <summary>What "Test" found: every file is read through and its checksum compared with the one stored in the archive.</summary>
 public sealed class TestResult
 {

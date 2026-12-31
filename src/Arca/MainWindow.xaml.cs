@@ -336,7 +336,12 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void EntryList_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateStatus();
+    private void EntryList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateStatus();
+        // The first click of a double-click is enough to get the picture helper ready.
+        if (EntryList.SelectedItem is EntryRow { Node: { IsFolder: false } node } && IsPreviewableImage(node.Name)) ImageGalleryWindow.Prepare();
+    }
 
     private void Header_Click(object sender, RoutedEventArgs e)
     {
@@ -1017,7 +1022,10 @@ public sealed partial class MainWindow : Window
 
     private static bool IsPreviewableImage(string name) => PreviewableImages.Contains(Path.GetExtension(name));
 
-    /// <summary>Extracts a bounded set of images from the current archive folder into Arca's private preview cache.</summary>
+    /// <summary>
+    /// Opens a bounded set of images from the current archive folder in the gallery. They are unpacked into Arca's private
+    /// preview cache, or only into memory when a password protects them.
+    /// </summary>
     private async Task PreviewImagesAsync(ArchiveNode selected)
     {
         if (_listing is null || _busy) return;
@@ -1041,24 +1049,41 @@ public sealed partial class MainWindow : Window
         SetBusy("Preparing image previews…");
         var token = NewToken();
         var handedToGallery = false;
+        var inMemory = _password is not null || images.Any(n => n.IsEncrypted);
+        ImageGalleryWindow.Prepare();
         try
         {
-            var result = await Task.Run(() => ArchiveService.Extract(listing.ArchivePath, temp, options, null, token), token);
-            var ready = images
-                .Select(n => (Node: n, File: Path.Combine(result.Destination, n.FullPath.Replace('/', Path.DirectorySeparatorChar))))
-                .Where(x => File.Exists(x.File)).ToList();
-            var files = ready.Select(x => x.File).ToList();
-            if (files.Count == 0)
+            string? abortReason;
+            List<SkippedEntry> skipped;
+            List<(ArchiveNode Node, GalleryPicture Picture)> ready;
+            if (inMemory)
             {
-                ShowMessage(InfoBarSeverity.Warning, "No images could be previewed", result.AbortReason ?? result.Skipped.FirstOrDefault()?.Reason ?? "The selected images could not be read.");
+                var result = await Task.Run(() => ArchiveService.ReadIntoMemory(listing.ArchivePath, options.Only, options.Password, options.Limits, token), token);
+                (abortReason, skipped) = (result.AbortReason, result.Skipped);
+                ready = images.Where(n => result.Files.ContainsKey(n.FullPath))
+                    .Select(n => (n, new GalleryPicture(n.Name, () => result.Files[n.FullPath]))).ToList();
+            }
+            else
+            {
+                var result = await Task.Run(() => ArchiveService.Extract(listing.ArchivePath, temp, options, null, token), token);
+                (abortReason, skipped) = (result.AbortReason, result.Skipped);
+                ready = images
+                    .Select(n => (Node: n, File: Path.Combine(result.Destination, n.FullPath.Replace('/', Path.DirectorySeparatorChar))))
+                    .Where(x => File.Exists(x.File))
+                    .Select(x => (x.Node, new GalleryPicture(x.Node.Name, () => File.ReadAllBytes(x.File)))).ToList();
+            }
+            if (ready.Count == 0)
+            {
+                if (inMemory) _password = null;   // it may have been wrong: ask again next time
+                ShowMessage(InfoBarSeverity.Warning, "No images could be previewed", abortReason ?? skipped.FirstOrDefault()?.Reason ?? "The selected images could not be read.");
                 return;
             }
             var start = Math.Max(0, ready.FindIndex(x => ReferenceEquals(x.Node, selected)));
-            new ImageGalleryWindow(files, start, temp).Activate();
+            new ImageGalleryWindow(ready.Select(x => x.Picture).ToList(), start, inMemory ? null : temp).Activate();
             handedToGallery = true;   // the gallery deletes the folder when it closes
-            if (result.AbortReason is not null || files.Count < images.Count)
-                ShowMessage(InfoBarSeverity.Warning, "Preview is limited", $"{files.Count:N0} of {images.Count:N0} images were prepared. "
-                    + (result.Skipped.Count > 0 ? $"{result.Skipped[0].Path}: {result.Skipped[0].Reason}" : "Arca limits a preview session to 256 MB and 100 images."));
+            if (abortReason is not null || ready.Count < images.Count)
+                ShowMessage(InfoBarSeverity.Warning, "Preview is limited", $"{ready.Count:N0} of {images.Count:N0} images were prepared. "
+                    + (skipped.Count > 0 ? $"{skipped[0].Path}: {skipped[0].Reason}" : "Arca limits a preview session to 256 MB and 100 images."));
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -1068,7 +1093,11 @@ public sealed partial class MainWindow : Window
         finally
         {
             SetBusy(null);
-            if (!handedToGallery) DeleteFolderInBackground(temp);
+            if (!handedToGallery)
+            {
+                DeleteFolderInBackground(temp);
+                ImageGalleryWindow.EndHelperIfUnused();
+            }
         }
     }
 

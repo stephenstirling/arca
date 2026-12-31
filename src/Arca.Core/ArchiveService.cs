@@ -350,6 +350,87 @@ public static class ArchiveService
         return result;
     }
 
+    /// <summary>
+    /// Reads the files in <paramref name="only"/> into memory, writing nothing to disk: for showing password-protected
+    /// pictures. The same checks and limits apply as for extracting. Not for ISO and CAB, which have no passwords.
+    /// </summary>
+    public static MemoryResult ReadIntoMemory(
+        string archivePath, IReadOnlyCollection<string> only, string? password, SafetyLimits limits, CancellationToken cancellationToken = default)
+    {
+        var (set, format) = RequireReadable(archivePath);
+        if (format is ArchiveFormat.Iso or ArchiveFormat.Cab) throw new NotSupportedException("ISO and CAB files are read from disk.");
+        var wanted = only.Select(ArchivePaths.Normalize).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var result = new MemoryResult();
+        var meter = new Meter(limits, set.TotalLength);
+        var buffer = new byte[81920];
+        int seen = 0;
+
+        bool Handle(IEntry entry, Func<Stream> open)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (++seen > limits.MaxEntries)
+            {
+                result.AbortReason = $"Stopped: the archive holds more than {limits.MaxEntries:N0} entries.";
+                return false;
+            }
+            var name = EntryName(entry, set);
+            var normalized = ArchivePaths.Normalize(name);
+            if (entry.IsDirectory || !wanted.Contains(normalized)) return true;
+
+            var problem = EntryPathGuard.CheckName(name, out _) ?? LinkProblem(entry, format)
+                ?? (entry.IsEncrypted && string.IsNullOrEmpty(password) ? "it is password-protected and no password was given" : null);
+            if (problem is not null)
+            {
+                result.Skipped.Add(new SkippedEntry(name, problem));
+                return true;
+            }
+
+            try
+            {
+                uint crc = Crc32.Seed;
+                var content = new MemoryStream();
+                using (var input = open())
+                {
+                    int n;
+                    while ((n = input.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (meter.Add(n) is { } abort)
+                        {
+                            result.AbortReason = abort;
+                            return false;
+                        }
+                        content.Write(buffer, 0, n);
+                        crc = Crc32.Update(crc, buffer.AsSpan(0, n));
+                    }
+                }
+                if (ChecksumProblem(entry, format, Crc32.Finish(crc), content.Length) is { } damage) throw new InvalidDataException(damage);
+                result.Files[normalized] = content.ToArray();
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (StalledArchiveException ex)
+            {
+                result.AbortReason = "Stopped: " + ex.Message;
+                return false;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                result.Skipped.Add(new SkippedEntry(name, Reason(ex, entry, format)));
+            }
+            return true;
+        }
+
+        try
+        {
+            WalkAskingForPassword(set, format, password, Handle, limits, passwordIsSuspect: false, cancellationToken: cancellationToken);
+        }
+        catch (Exception ex) when (result.Files.Count > 0 && ex is InvalidDataException or NotSupportedException or EndOfStreamException)
+        {
+            result.AbortReason = "Stopped: " + ex.Message;
+        }
+        return result;
+    }
+
     /// <summary>The CRC-32 the archive stores for a file, or 0 when it has none (or SharpCompress can't say).</summary>
     private static long StoredCrc(IEntry entry)
     {

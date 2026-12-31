@@ -22,11 +22,13 @@ src\Arca\bin\Debug\net10.0-windows10.0.19041.0\win-x64\Arca.exe  [archive file]
   `ArchiveService.cs` (list, extract, test, with size and zip-bomb limits), `ArchiveTree.cs` (folders from the
   flat list of names), `Volumes.cs` (finds every part of a multi-part archive), `ConcatenatedStream.cs`,
   `ArchiveWriter.cs` (creates archives), `EditedFile.cs` (a file opened from an archive, watched so edits can be saved back), `SelfExtractor.cs` (self-extracting .exe: 7-Zip's 7z.sfx plus a 7z), `SevenZipCli.cs` (runs the bundled 7za.exe for 7z and password-protected
-  archives), `FileAssociations.cs` (what Arca registers for "Open with"), `Crc32.cs`, `MarkOfTheWeb.cs`, `Models.cs`
+  archives), `FileAssociations.cs` (what Arca registers for "Open with"), `Crc32.cs`, `MarkOfTheWeb.cs`, `Models.cs`,
+  `PictureDecoder.cs` (has pictures decoded in a separate, limited helper process; never decode an archive's picture in Arca itself)
 - `src/Arca/` - the WinUI 3 app. `Program.cs` entry point, `Cli.cs` (the switches Integra uses),
   `MainWindow.xaml(.cs)` the WinRAR-style window (menu, toolbar, path bar, file list, status bar, light/dark),
   `Associations.cs` writes the "Open with" / Default apps registration on every start (`--unregister` removes it),
   `EntryRow.cs` one list row, `ShellInfo.cs` Windows' own file-type names and icons, `SettingsStore.cs`
+- `src/Arca/PictureHelper.cs` - that helper: Arca.exe started by Arca with a private switch. `tests/Arca.FakePictureHelper/` stands in for it in the tests
 - `tests/Arca.Core.Tests/` - xUnit tests for the core (run on any OS; the 7za.exe ones only do anything on Windows)
 - `third-party/7-Zip/` - 7-Zip's `7za.exe` and its `License.txt`, copied beside Arca.exe into `7-Zip\`; the README
   there says where it came from and how to update it. `7z.sfx` (for self-extracting archives) is not in git:

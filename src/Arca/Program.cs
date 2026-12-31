@@ -16,6 +16,9 @@ public static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        // Arca starts itself like this to open pictures from archives, away from its own window (see PictureDecoder).
+        if (args.Length == 2 && args[0] == Arca.Core.PictureDecoder.Switch) return PictureHelper.Run(args[1]);
+
         if (Cli.TryRun(args) is int exitCode) return exitCode;
 
         // Files dropped onto an archive in File Explorer (src/Arca.Shell/ArchiveDropHandler.cpp): --drop-onto "archive" "list".
