@@ -71,13 +71,13 @@ public sealed partial class MainWindow : Window
         ApplyView(_settings.View);
         ShowArchive(null);
 
-        // Closing with edits not yet saved into the archive asks first, like an editor would. Integra's --quit closes
+        // Closing in the middle of a job, or with edits not yet saved into the archive, asks first, like an editor would. Integra's --quit closes
         // the window the same way, so an update waits for that answer rather than throwing the changes away.
         AppWindow.Closing += async (_, e) =>
         {
-            if (_closeConfirmed || !_edits.Any(x => x.File.HasChanged())) return;
+            if (_closeConfirmed || _job?.IfClosed is null && !_edits.Any(x => x.File.HasChanged())) return;
             e.Cancel = true;
-            if (!await SettleEditsAsync()) return;
+            if (!await SettleBeforeClosingAsync()) return;
             _closeConfirmed = true;
             Close();
         };
@@ -396,11 +396,7 @@ public sealed partial class MainWindow : Window
     private async void Open_Click(object sender, RoutedEventArgs e)
     {
         if (_busy) return;
-        var picker = new FileOpenPicker();
-        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-        picker.FileTypeFilter.Add("*");
-        var file = await picker.PickSingleFileAsync();
-        if (file is not null) await LoadAsync(file.Path);
+        if (OpenArchiveDialog.Show(WindowNative.GetWindowHandle(this)) is { } path) await LoadAsync(path);
     }
 
     // ---------- Creating archives ----------
@@ -677,8 +673,8 @@ public sealed partial class MainWindow : Window
         HideMessage();
         SetBusy("Creating " + archiveName + "…");
         var token = NewToken();
-        // 7-Zip reports how far it is through the bytes, not a file count.
-        var progress = new Progress<ExtractProgress>(p => ReportProgress(p, 0, "Packing"));
+        // The total is known once the folders have been gone through, and comes with the progress.
+        var progress = TrackJob("Packing", 0, 0, "It is still making " + archiveName + ". If you close it now, no archive is made.");
         CreateResult result;
         try
         {
@@ -686,8 +682,8 @@ public sealed partial class MainWindow : Window
         }
         catch (OperationCanceledException)
         {
-            ShowMessage(InfoBarSeverity.Informational, "Cancelled", "No archive was made.");
-            OperationNotifications.Show("Archive creation cancelled", archiveName);
+            ShowMessage(InfoBarSeverity.Informational, "Canceled", "No archive was made.");
+            OperationNotifications.Show("Archive creation canceled", archiveName);
             return;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -742,7 +738,8 @@ public sealed partial class MainWindow : Window
             SetBusy("Checking the backup…");
             try
             {
-                var check = await Task.Run(() => ArchiveService.Test(result.ArchivePath, createOptions.Password, null, token), token);
+                var progressOfCheck = TrackJob("Checking", result.BytesAdded, result.FilesAdded);
+                var check = await Task.Run(() => ArchiveService.Test(result.ArchivePath, createOptions.Password, progressOfCheck, token), token);
                 if (check.AllGood && check.Skipped.Count == 0)
                     message += $"\nChecked: all {check.FilesOk:N0} {Plural(check.FilesOk, "file")} read back without errors.";
                 else
@@ -752,7 +749,7 @@ public sealed partial class MainWindow : Window
             }
             catch (OperationCanceledException)
             {
-                message += "\nThe check of the backup was cancelled: use Test to check it later.";
+                message += "\nThe check of the backup was canceled: use Test to check it later.";
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -807,8 +804,8 @@ public sealed partial class MainWindow : Window
 
     private async void Exit_Click(object sender, RoutedEventArgs e)
     {
-        // Close() from code doesn't raise AppWindow.Closing, so the question about unsaved edits is asked here.
-        if (!await SettleEditsAsync()) return;
+        // Close() from code doesn't raise AppWindow.Closing, so the same questions are asked here.
+        if (!await SettleBeforeClosingAsync()) return;
         _closeConfirmed = true;
         Close();
     }
@@ -827,7 +824,8 @@ public sealed partial class MainWindow : Window
             ? selection.SelectMany(n => n.IsFolder ? n.Descendants().Prepend(n) : new[] { n })
             : _root.Descendants();
         if (scope.Any(n => n.IsEncrypted) && !await EnsurePasswordAsync()) return;
-        long expectedBytes = scope.Where(n => !n.IsFolder).Sum(n => Math.Max(0, n.Size));
+        var files = scope.Where(n => !n.IsFolder).Distinct().ToList();
+        long expectedBytes = files.Sum(n => Math.Max(0, n.Size));
 
         var options = new ExtractOptions
         {
@@ -842,54 +840,71 @@ public sealed partial class MainWindow : Window
         HideMessage();
         SetBusy("Extracting…");
         var token = NewToken();
-        var progress = new Progress<ExtractProgress>(p => ReportProgress(p, expectedBytes, "Extracting"));
+        var progress = TrackJob("Extracting", expectedBytes, files.Count, ClosingWhileExtracting, waiting: WaitingFor(listing));
         try
         {
             var result = await Task.Run(() => ArchiveService.Extract(listing.ArchivePath, folder, options, progress, token), token);
             if (result.Skipped.Count > 0) _password = null; // a wrong password shows up as skipped files: ask again next time
             ShowExtractResult(result);
         }
-        catch (OperationCanceledException)
-        {
-            ShowMessage(InfoBarSeverity.Informational, "Extraction cancelled", "Files already written were left where they are.");
-            OperationNotifications.Show("Extraction cancelled", "Files already written were left in the destination folder.");
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            ShowMessage(InfoBarSeverity.Error, "Extraction failed", ex.Message);
-            OperationNotifications.Show("Extraction failed", ex.Message);
-        }
+        catch (OperationCanceledException) { ShowExtractCanceled(progress, folder); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { ShowExtractFailed(progress, folder, ex); }
         finally
         {
             SetBusy(null);
         }
     }
 
-    private void ShowExtractResult(ExtractResult result)
+    private void ShowExtractCanceled(Job job, string folder) =>
+        ShowStopped(InfoBarSeverity.Informational, "Extraction canceled", "", job, folder);
+
+    private void ShowExtractFailed(Job job, string folder, Exception ex) =>
+        ShowStopped(InfoBarSeverity.Error, "Extraction failed", ex.Message, job, folder);
+
+    private void ShowStopped(InfoBarSeverity severity, string title, string why, Job job, string folder)
     {
+        int done = job.Latest?.FilesExtracted ?? 0;
+        var left = done == 0 ? "No files were written."
+            : $"{done:N0} {Plural(done, "file")} finished before that and {(done == 1 ? "is" : "are")} complete. Nothing half-written was left behind.";
+        ShowMessage(severity, title, why.Length > 0 ? why + "\n" + left : left, done > 0 ? OpenFolderButton(folder) : null);
+        OperationNotifications.Show(title, why.Length > 0 ? why : left);
+    }
+
+    /// <param name="by">Set when Windows or another program put the files in their place, from Arca's temporary copy.</param>
+    private void ShowExtractResult(ExtractResult result, DropSpot? by = null)
+    {
+        var folder = by is null ? result.Destination : by.Folder;
+        var open = folder is null ? null : OpenFolderButton(folder);
         if (!result.Completed)
         {
             ShowMessage(InfoBarSeverity.Error, "Extraction stopped before the end",
-                result.AbortReason + $"\nFiles already written ({result.FilesExtracted:N0}) are in {result.Destination}.", OpenFolderButton(result.Destination));
-            OperationNotifications.Show("Extraction stopped before the end", result.AbortReason);
+                result.AbortReason + $"\n{result.FilesExtracted:N0} {Plural(result.FilesExtracted, "file")} finished before that" + (folder is null ? "." : $", in {folder}."), open);
+            OperationNotifications.Show("Extraction stopped before the end", result.AbortReason!);
             return;
         }
 
-        var message = $"{result.FilesExtracted:N0} {Plural(result.FilesExtracted, "file")} ({ArchiveService.FormatBytes(result.BytesWritten)}) extracted to {result.Destination}";
+        var title = $"Extracted {result.FilesExtracted:N0} {Plural(result.FilesExtracted, "file")}" + (folder is null ? "" : " to " + FolderName(folder));
+        var message = ArchiveService.FormatBytes(result.BytesWritten)
+            + (folder is not null ? " in " + folder : by!.IsExplorer ? ", where you dropped them." : ", to the app you dropped them on.");
+        if (result.Renamed > 0)
+            message += $"\n{result.Renamed:N0} {(result.Renamed == 1 ? "name was" : "names were")} already taken, so a number was added, like \"photo (1).jpg\". Nothing was replaced.";
         if (result.Skipped.Count > 0)
         {
             var examples = string.Join("\n", result.Skipped.Take(5).Select(s => $"• {s.Path}: {s.Reason}"));
             var more = result.Skipped.Count > 5 ? $"\n…and {result.Skipped.Count - 5:N0} more." : "";
-            ShowMessage(InfoBarSeverity.Warning, $"{result.Skipped.Count:N0} {(result.Skipped.Count == 1 ? "entry" : "entries")} skipped",
-                message + "\n" + examples + more, OpenFolderButton(result.Destination));
-            OperationNotifications.Show("Extraction completed with skipped entries", message);
+            ShowMessage(InfoBarSeverity.Warning, $"{title}, but {result.Skipped.Count:N0} {Plural(result.Skipped.Count, "item")} left out",
+                message + "\n" + examples + more, open);
+            OperationNotifications.Show("Extraction completed with skipped entries", title);
         }
         else
         {
-            ShowMessage(InfoBarSeverity.Success, "Done", message, OpenFolderButton(result.Destination));
-            OperationNotifications.Show("Extraction complete", message);
+            ShowMessage(InfoBarSeverity.Success, title, message, open);
+            OperationNotifications.Show(title, message);
         }
     }
+
+    private static string FolderName(string folder) =>
+        Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)) is { Length: > 0 } name ? name : folder;
 
     private static Button OpenFolderButton(string folder)
     {
@@ -927,7 +942,7 @@ public sealed partial class MainWindow : Window
         HideMessage();
         SetBusy("Checking archive and recovering readable files…");
         var token = NewToken();
-        var progress = new Progress<ExtractProgress>(p => ReportProgress(p, listing.TotalSize, "Recovering"));
+        var progress = TrackJob("Recovering", listing.TotalSize, 0, "It is still recovering files. If you close it now, no new archive is made. The original isn't changed.");
         try
         {
             var result = await Task.Run(
@@ -949,8 +964,8 @@ public sealed partial class MainWindow : Window
         }
         catch (OperationCanceledException)
         {
-            ShowMessage(InfoBarSeverity.Informational, "Recovery cancelled", "The original archive was not changed. No replacement archive was published.");
-            OperationNotifications.Show("Archive recovery cancelled", "The original archive was not changed.");
+            ShowMessage(InfoBarSeverity.Informational, "Recovery canceled", "The original archive was not changed. No replacement archive was published.");
+            OperationNotifications.Show("Archive recovery canceled", "The original archive was not changed.");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -972,7 +987,7 @@ public sealed partial class MainWindow : Window
         HideMessage();
         SetBusy("Testing…");
         var token = NewToken();
-        var progress = new Progress<ExtractProgress>(p => ReportProgress(p, listing.TotalSize, "Testing"));
+        var progress = TrackJob("Testing", listing.TotalSize, listing.FileCount);
         try
         {
             var r = await Task.Run(() => ArchiveService.Test(listing.ArchivePath, _password, progress, token), token);
@@ -993,8 +1008,8 @@ public sealed partial class MainWindow : Window
         }
         catch (OperationCanceledException)
         {
-            ShowMessage(InfoBarSeverity.Informational, "Test cancelled", "");
-            OperationNotifications.Show("Archive test cancelled", Path.GetFileName(listing.ArchivePath));
+            ShowMessage(InfoBarSeverity.Informational, "Test canceled", "");
+            OperationNotifications.Show("Archive test canceled", Path.GetFileName(listing.ArchivePath));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -1407,7 +1422,7 @@ public sealed partial class MainWindow : Window
             if (code == 0)
             {
                 ShowMessage(InfoBarSeverity.Success, "Microsoft Defender found no threats",
-                    $"It checked {name} and the files inside it. Defender only recognises known malware, so Arca's own safety checks still apply.");
+                    $"It checked {name} and the files inside it. Defender only recognizes known malware, so Arca's own safety checks still apply.");
                 OperationNotifications.Show("Microsoft Defender scan complete", name + ": no threats found.");
             }
             else if (code == 2)
@@ -1424,8 +1439,8 @@ public sealed partial class MainWindow : Window
         }
         catch (OperationCanceledException)
         {
-            ShowMessage(InfoBarSeverity.Informational, "Scan cancelled", "");
-            OperationNotifications.Show("Microsoft Defender scan cancelled", name);
+            ShowMessage(InfoBarSeverity.Informational, "Scan canceled", "");
+            OperationNotifications.Show("Microsoft Defender scan canceled", name);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -1736,7 +1751,7 @@ public sealed partial class MainWindow : Window
         }
         catch (OperationCanceledException)
         {
-            ShowMessage(InfoBarSeverity.Informational, "Update cancelled", "Archives read so far are in the list.");
+            ShowMessage(InfoBarSeverity.Informational, "Update canceled", "Archives read so far are in the list.");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -1751,7 +1766,7 @@ public sealed partial class MainWindow : Window
     private void Cancel_Click(object sender, RoutedEventArgs e)
     {
         if (_cts is null || _cts.IsCancellationRequested) return;
-        BusyText.Text = "Cancelling…";
+        BusyText.Text = "Canceling…";
         _taskbar.SetPaused();
         _cts.Cancel();
     }
@@ -1872,6 +1887,7 @@ public sealed partial class MainWindow : Window
     private void SetBusy(string? text)
     {
         _busy = text is not null;
+        if (_busy && _idle.Task.IsCompleted) _idle = new TaskCompletionSource();
         if (_busy) _ = _thumbs?.PauseAsync();   // whatever Arca was asked to do comes before thumbnails
         else _thumbs?.Resume(_password);
         BusyPanel.Visibility = _busy ? Visibility.Visible : Visibility.Collapsed;
@@ -1889,26 +1905,7 @@ public sealed partial class MainWindow : Window
             _taskbar.Clear();
         }
         UpdateCommands();
-    }
-
-    private void ReportProgress(ExtractProgress progress, long total, string operation)
-    {
-        if (_cts?.IsCancellationRequested == true) return;
-        BusyText.Text = progress.FilesExtracted > 0
-            ? $"{operation}: {progress.FilesExtracted:N0} files, {ArchiveService.FormatBytes(progress.BytesWritten)}   {progress.CurrentEntry}"
-            : $"{operation}: {ArchiveService.FormatBytes(progress.BytesWritten)}   {progress.CurrentEntry}";
-        if (total > 0)
-        {
-            var completed = Math.Clamp(progress.BytesWritten, 0, total);
-            BusyProgressBar.IsIndeterminate = false;
-            BusyProgressBar.Value = completed * 100.0 / total;
-            _taskbar.SetValue(completed, total);
-        }
-        else
-        {
-            BusyProgressBar.IsIndeterminate = true;
-            _taskbar.SetIndeterminate();
-        }
+        if (!_busy) EndJob();
     }
 
     private void UpdateCommands()
@@ -2195,7 +2192,7 @@ public sealed partial class MainWindow : Window
         HideMessage();
         SetBusy(busyText);
         var token = NewToken();
-        var progress = new Progress<ExtractProgress>(p => BusyText.Text = $"{busyText}  {ArchiveService.FormatBytes(p.BytesWritten)}   {p.CurrentEntry}");
+        var progress = TrackJob(busyText.TrimEnd('…'), 0, 0, "It is still changing the archive. If you close it now, the archive stays as it was.");
         string? done = null;
         try
         {
@@ -2204,7 +2201,7 @@ public sealed partial class MainWindow : Window
         }
         catch (OperationCanceledException)
         {
-            ShowMessage(InfoBarSeverity.Informational, "Cancelled", "The archive was left as it was.");
+            ShowMessage(InfoBarSeverity.Informational, "Canceled", "The archive was left as it was.");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -2315,94 +2312,5 @@ public sealed partial class MainWindow : Window
         else
             menu.ShowAt(FileList);
         e.Handled = true;
-    }
-
-    // ---------- Dragging files out ----------
-
-    private static string DragRoot => Path.Combine(AppBuild.TempFolder, "Drag");
-
-    /// <summary>
-    /// Offers the dragged rows as files. Nothing is extracted until they are dropped somewhere (delayed rendering):
-    /// then they go to a scratch folder, through the same safety checks as Extract, and Explorer copies them from there.
-    /// </summary>
-    private void EntryList_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
-    {
-        var nodes = e.Items.OfType<EntryRow>().Where(r => r.Node is { UnsafeReason: null }).Select(r => r.Node!).ToList();
-        if (_listing is not { } listing || _busy || nodes.Count == 0)
-        {
-            e.Cancel = true;
-            return;
-        }
-        if (_password is null && nodes.SelectMany(n => n.IsFolder ? n.Descendants().Prepend(n) : new[] { n }).Any(n => n.IsEncrypted))
-        {
-            e.Cancel = true;
-            ShowMessage(InfoBarSeverity.Informational, "These files need the password",
-                "Use Extract To for password-protected files: it asks for the password first. After that, dragging works too.");
-            return;
-        }
-
-        var options = new ExtractOptions
-        {
-            Password = _password,
-            Only = nodes.Select(n => n.FullPath).ToList(),
-            StripPrefix = FindBox.Text.Trim().Length == 0 ? _current?.FullPath : null,
-            PropagateMarkOfTheWeb = _settings.KeepInternetMark,
-        };
-        _draggingOut = true;
-        e.Data.RequestedOperation = DataPackageOperation.Copy;
-        e.Data.SetDataProvider(StandardDataFormats.StorageItems, async request =>
-        {
-            var deferral = request.GetDeferral();
-            DispatcherQueue.TryEnqueue(() => { _ = _thumbs?.PauseAsync(); });
-            try
-            {
-                var folder = Path.Combine(DragRoot, Guid.NewGuid().ToString("N"));
-                var result = await Task.Run(() => ArchiveService.Extract(listing.ArchivePath, folder, options));
-                var items = new List<IStorageItem>();
-                foreach (var dir in Directory.EnumerateDirectories(result.Destination))
-                    items.Add(await StorageFolder.GetFolderFromPathAsync(dir));
-                foreach (var file in Directory.EnumerateFiles(result.Destination))
-                    items.Add(await StorageFile.GetFileFromPathAsync(file));
-                request.SetData(items);
-                // Explorer copies whatever came out, so anything missing has to be said here.
-                if (result.AbortReason is not null || result.Skipped.Count > 0)
-                    DispatcherQueue.TryEnqueue(() =>
-                    {
-                        if (result.Skipped.Count > 0) _password = null;   // it may have been wrong: ask again next time
-                        ShowMessage(InfoBarSeverity.Warning, "Some of the dragged files were left out",
-                            result.AbortReason ?? string.Join("\n", result.Skipped.Take(5).Select(s => $"• {s.Path}: {s.Reason}"))
-                                + (result.Skipped.Count > 5 ? $"\n…and {result.Skipped.Count - 5:N0} more." : ""));
-                    });
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                DispatcherQueue.TryEnqueue(() => ShowMessage(InfoBarSeverity.Error, "Couldn't drag those files out", ex.Message));
-            }
-            finally
-            {
-                DispatcherQueue.TryEnqueue(() => { if (!_busy) _thumbs?.Resume(_password); });
-                deferral.Complete();
-            }
-        });
-    }
-
-    private void EntryList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args) => _draggingOut = false;
-
-    /// <summary>Scratch copies from earlier drags; Explorer has long finished copying them by the next day.</summary>
-    private static void CleanOldDragFiles()
-    {
-        try
-        {
-            if (!Directory.Exists(DragRoot)) return;
-            foreach (var dir in Directory.EnumerateDirectories(DragRoot))
-            {
-                try
-                {
-                    if (Directory.GetCreationTimeUtc(dir) < DateTime.UtcNow.AddDays(-1)) Directory.Delete(dir, recursive: true);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 }

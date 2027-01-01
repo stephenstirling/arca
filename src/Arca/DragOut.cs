@@ -1,0 +1,237 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+using Arca.Core;
+using IDataObject = System.Runtime.InteropServices.ComTypes.IDataObject;
+
+namespace Arca;
+
+/// <summary>
+/// Dragging files out with the mouse, through Windows' own drag and drop rather than WinUI's. WinUI's asks for the
+/// files as soon as the pointer enters a folder, gives up on them after six minutes, and never says when Windows has finished copying.
+/// </summary>
+internal static class DragOut
+{
+    /// <summary>False for touch and pen, which Windows' own drag and drop doesn't follow.</summary>
+    public static bool MouseButtonDown => (GetAsyncKeyState(1) | GetAsyncKeyState(2)) < 0;
+
+    /// <summary>Drags until the button is released or Esc is pressed. Returns whether the files were handed to what was under the pointer.</summary>
+    public static bool Run(IntPtr window, Files files, Source source)
+    {
+        OleInitialize(IntPtr.Zero);
+        try { return SHDoDragDrop(window, files, source, 1 /* copy */, out var effect) == Dropped && effect != 0; }
+        finally { OleUninitialize(); }
+    }
+
+    private const int Ok = 0, Dropped = 0x00040100, Canceled = 0x00040101, DefaultCursors = 0x00040102;
+    private const int NotImplemented = unchecked((int)0x80004001), NoSuchFormat = unchecked((int)0x80040064), NotNow = unchecked((int)0x8000000A),
+        Aborted = unchecked((int)0x80004004), NoAdvise = unchecked((int)0x80040003), SameFormat = 0x00040130;
+
+    /// <summary>Notices the drop, and decides who writes the files.</summary>
+    /// <param name="takeOver">Given the place of the drop: true when Arca puts the files there itself, and Windows need not do anything.</param>
+    [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
+    public sealed class Source(Func<DropSpot, bool> takeOver) : IDropSource
+    {
+        public int QueryContinueDrag(bool escape, int keys)
+        {
+            if (escape) return Canceled;
+            if ((keys & 3) != 0) return Ok;   // the button is still down
+            GetCursorPos(out var point);
+            var spot = DropTargetFinder.At(point);
+            return spot.IsArca || takeOver(spot) ? Canceled : Dropped;
+        }
+
+        public int GiveFeedback(int effect) => DefaultCursors;
+    }
+
+    /// <summary>
+    /// The dragged files as Windows sees them. Nothing is unpacked until they are dropped; until then other programs are only told
+    /// which files will come, and File Explorer, which doesn't need to know, nothing.
+    /// </summary>
+    /// <param name="promised">Where the files will be.</param>
+    /// <param name="unpack">Called when they are needed, once; returns them, or null when that failed or was canceled.</param>
+    [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
+    public sealed class Files(IReadOnlyList<string> promised, Func<IReadOnlyList<string>?> unpack) : IDataObject, IDataObjectAsyncCapability
+    {
+        private const short FileDrop = 15;
+        private static readonly short Performed = (short)RegisterClipboardFormatW("Performed DropEffect");
+        private readonly Dictionary<short, STGMEDIUM> _extras = new();   // the drag picture and the like, which Windows keeps here
+        private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private IReadOnlyList<string>? _files;
+
+        /// <summary>The files were asked for after the drop.</summary>
+        public bool Asked { get; private set; }
+
+        /// <summary>Windows finished, and reported that nothing was copied.</summary>
+        public bool CopiedNothing { get; private set; }
+
+        /// <summary>Set once the button is released.</summary>
+        public DropSpot? Spot { get; set; }
+
+        /// <summary>Windows is copying by itself, and <see cref="Finished"/> will say when it is done.</summary>
+        public bool CopiesLater { get; private set; }
+
+        public Task Finished => _finished.Task;
+
+        public void GetData(ref FORMATETC format, out STGMEDIUM medium)
+        {
+            medium = default;
+            if (_extras.TryGetValue(format.cfFormat, out var extra))
+            {
+                Marshal.ThrowExceptionForHR(CopyStgMedium(ref extra, out medium));
+                return;
+            }
+            if (format.cfFormat != FileDrop || (format.tymed & TYMED.TYMED_HGLOBAL) == 0) throw Error(NoSuchFormat);
+
+            IReadOnlyList<string> files;
+            if (Spot is null)
+            {
+                GetCursorPos(out var point);
+                if (DropTargetFinder.OwnerOf(point) is var owner && (owner == 0 || DropTargetFinder.IsExplorer(owner))) throw Error(NotNow);
+                files = promised;
+            }
+            else
+            {
+                if (!Asked)
+                {
+                    Asked = true;
+                    _files = unpack();
+                }
+                files = _files ?? throw Error(Aborted);
+            }
+            medium.tymed = TYMED.TYMED_HGLOBAL;
+            medium.unionmember = FileList(files);
+        }
+
+        public int QueryGetData(ref FORMATETC format) =>
+            _extras.ContainsKey(format.cfFormat) || format.cfFormat == FileDrop && (format.tymed & TYMED.TYMED_HGLOBAL) != 0 ? Ok : NoSuchFormat;
+
+        public void SetData(ref FORMATETC format, ref STGMEDIUM medium, bool release)
+        {
+            // File Explorer reports here when its own copying is done.
+            if (format.cfFormat == Performed)
+            {
+                if (medium.tymed == TYMED.TYMED_HGLOBAL)
+                {
+                    CopiedNothing = Marshal.ReadInt32(GlobalLock(medium.unionmember)) == 0;
+                    GlobalUnlock(medium.unionmember);
+                }
+                _finished.TrySetResult();
+            }
+            var kept = medium;
+            if (!release) Marshal.ThrowExceptionForHR(CopyStgMedium(ref medium, out kept));
+            if (_extras.Remove(format.cfFormat, out var old)) ReleaseStgMedium(ref old);
+            _extras[format.cfFormat] = kept;
+        }
+
+        public IEnumFORMATETC EnumFormatEtc(DATADIR direction)
+        {
+            if (direction != DATADIR.DATADIR_GET) throw Error(NotImplemented);
+            var formats = _extras.Select(e => (Format: e.Key, e.Value.tymed)).Prepend((FileDrop, TYMED.TYMED_HGLOBAL))
+                .Select(f => new FORMATETC { cfFormat = f.Item1, dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = f.Item2 }).ToArray();
+            Marshal.ThrowExceptionForHR(SHCreateStdEnumFmtEtc((uint)formats.Length, formats, out var list));
+            return list;
+        }
+
+        public void GetDataHere(ref FORMATETC format, ref STGMEDIUM medium) => throw Error(NotImplemented);
+        public int GetCanonicalFormatEtc(ref FORMATETC formatIn, out FORMATETC formatOut) { formatOut = formatIn; return SameFormat; }
+        public int DAdvise(ref FORMATETC format, ADVF advf, IAdviseSink sink, out int connection) { connection = 0; return NoAdvise; }
+        public void DUnadvise(int connection) => throw Error(NoAdvise);
+        public int EnumDAdvise(out IEnumSTATDATA? list) { list = null; return NoAdvise; }
+
+        public void SetAsyncMode(int on) { }
+        public void GetAsyncMode(out int on) => on = 1;
+        public void StartOperation(IntPtr context) => CopiesLater = true;
+        public void InOperation(out int busy) => busy = CopiesLater && !_finished.Task.IsCompleted ? 1 : 0;
+        public void EndOperation(int result, IntPtr context, uint effects) => _finished.TrySetResult();
+
+        private static Exception Error(int code) => Marshal.GetExceptionForHR(code)!;
+
+        /// <summary>The list in the form Windows calls CF_HDROP: a small header, then the paths, each ending in a zero, and one more zero.</summary>
+        private static IntPtr FileList(IReadOnlyList<string> files)
+        {
+            var header = new byte[20];
+            header[0] = 20;   // where the paths start
+            header[16] = 1;   // they are Unicode
+            byte[] all = [.. header, .. Encoding.Unicode.GetBytes(string.Concat(files.Select(f => f + "\0")) + "\0")];
+            var memory = GlobalAlloc(0x0002 /* movable */, all.Length);
+            if (memory == IntPtr.Zero) throw new OutOfMemoryException();
+            Marshal.Copy(all, 0, GlobalLock(memory), all.Length);
+            GlobalUnlock(memory);
+            return memory;
+        }
+    }
+
+    /// <summary>Waits for <paramref name="task"/> with the window alive: Windows is waiting for an answer meanwhile, so this can't simply return.</summary>
+    public static void PumpUntil(Task task)
+    {
+        while (!task.IsCompleted)
+        {
+            MsgWaitForMultipleObjectsEx(0, IntPtr.Zero, 50, 0x04FF /* any input */, 0x0004 /* also input seen before */);
+            while (!task.IsCompleted && PeekMessageW(out var message, IntPtr.Zero, 0, 0, 1 /* take it */))
+            {
+                if (message.Id == 0x0012 /* quit */)
+                {
+                    PostQuitMessage((int)message.W);
+                    return;
+                }
+                TranslateMessage(ref message);
+                DispatchMessageW(ref message);
+            }
+        }
+    }
+
+    /// <summary>Bytes a program has written since it started, or null when Windows won't say. Shows how far File Explorer's copying is.</summary>
+    public static long? WrittenBy(uint process)
+    {
+        var handle = OpenProcess(0x1000 /* only basic information */, false, process);
+        if (handle == IntPtr.Zero) return null;
+        try { return GetProcessIoCounters(handle, out var io) ? (long)io.Written : null; }
+        finally { CloseHandle(handle); }
+    }
+
+    [ComImport, Guid("00000121-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IDropSource
+    {
+        [PreserveSig] int QueryContinueDrag([MarshalAs(UnmanagedType.Bool)] bool escape, int keys);
+        [PreserveSig] int GiveFeedback(int effect);
+    }
+
+    [ComImport, Guid("3D8B0590-F691-11D2-8EA9-006097DF5BD4"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IDataObjectAsyncCapability
+    {
+        void SetAsyncMode(int on);
+        void GetAsyncMode(out int on);
+        void StartOperation(IntPtr context);
+        void InOperation(out int busy);
+        void EndOperation(int result, IntPtr context, uint effects);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Message { public IntPtr Window; public uint Id; public IntPtr W, L; public uint Time; public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IoCounters { public ulong Reads, Writes, Others, Read, Written, Other; }
+
+    [DllImport("ole32.dll")] private static extern int OleInitialize(IntPtr reserved);
+    [DllImport("ole32.dll")] private static extern void OleUninitialize();
+    [DllImport("ole32.dll")] private static extern void ReleaseStgMedium(ref STGMEDIUM medium);
+    [DllImport("urlmon.dll")] private static extern int CopyStgMedium(ref STGMEDIUM from, out STGMEDIUM to);
+    [DllImport("shell32.dll")] private static extern int SHDoDragDrop(IntPtr window, IDataObject data, IDropSource source, uint allowed, out uint effect);
+    [DllImport("shell32.dll")] private static extern int SHCreateStdEnumFmtEtc(uint count, FORMATETC[] formats, out IEnumFORMATETC list);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterClipboardFormatW(string name);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out DropTargetFinder.Point point);
+    [DllImport("user32.dll")] private static extern uint MsgWaitForMultipleObjectsEx(uint count, IntPtr handles, uint ms, uint wake, uint flags);
+    [DllImport("user32.dll")] private static extern bool PeekMessageW(out Message message, IntPtr window, uint first, uint last, uint remove);
+    [DllImport("user32.dll")] private static extern bool TranslateMessage(ref Message message);
+    [DllImport("user32.dll")] private static extern IntPtr DispatchMessageW(ref Message message);
+    [DllImport("user32.dll")] private static extern void PostQuitMessage(int code);
+    [DllImport("kernel32.dll")] private static extern IntPtr GlobalAlloc(uint flags, nint bytes);
+    [DllImport("kernel32.dll")] private static extern IntPtr GlobalLock(IntPtr memory);
+    [DllImport("kernel32.dll")] private static extern bool GlobalUnlock(IntPtr memory);
+    [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint process);
+    [DllImport("kernel32.dll")] private static extern bool GetProcessIoCounters(IntPtr process, out IoCounters counters);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+}

@@ -121,7 +121,7 @@ Open the first archive in Arca, then choose **Commands → Compare with another 
 
 - Compares normalized, case-insensitive entry paths.
 - Reports entries only in the first archive, only in the second, and changed entries.
-- File changes use size and CRC when both formats provide CRC values. If CRC is unavailable, size and modification time are a best-effort fallback and are labelled as such.
+- File changes use size and CRC when both formats provide CRC values. If CRC is unavailable, size and modification time are a best-effort fallback and are labeled as such.
 - Folder entries are compared by path and type; aggregate folder sizes and timestamps are not treated as file-content changes.
 - Duplicate paths are reported as ambiguous instead of silently choosing one.
 - Password-protected second archives prompt for a password.

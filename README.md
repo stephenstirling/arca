@@ -35,7 +35,7 @@ that [Integra](https://github.com/stephenstirling/integra) installs and updates.
 | Creating TAR.ZST, and ZST from a single file | Yes (New archive › TAR.ZST or ZST) |
 | Creating RAR5 | Yes, using the user's installed RARLAB `rar.exe`; Arca does not redistribute the proprietary compressor |
 
-RAR is read with SharpCompress's own reader, so no RARLAB UnRAR source is involved. RAR5 creation invokes the user's installed RARLAB `rar.exe`; users must comply with RARLAB's WinRAR/RAR licence terms. Arca does not bundle or modify that executable. Initial RAR creation supports compression levels, solid mode and recovery records; password encryption and RAR multi-volume creation are not included in this first increment. ACE is read with SharpCompress's reader too, which can only unpack files stored without compression; Arca says so when it opens one. ZIPX is the ZIP container with extended compression methods, so Arca opens it through its ZIP reader and creates it with LZMA compression. It reads the ZIPX codecs SharpCompress 0.50.12 supports; WinZip-specific JPEG, MP3 and WavPack methods are not promised. 7z and password-protected
+RAR is read with SharpCompress's own reader, so no RARLAB UnRAR source is involved. RAR5 creation invokes the user's installed RARLAB `rar.exe`; users must comply with RARLAB's WinRAR/RAR license terms. Arca does not bundle or modify that executable. Initial RAR creation supports compression levels, solid mode and recovery records; password encryption and RAR multi-volume creation are not included in this first increment. ACE is read with SharpCompress's reader too, which can only unpack files stored without compression; Arca says so when it opens one. ZIPX is the ZIP container with extended compression methods, so Arca opens it through its ZIP reader and creates it with LZMA compression. It reads the ZIPX codecs SharpCompress 0.50.12 supports; WinZip-specific JPEG, MP3 and WavPack methods are not promised. 7z and password-protected
 archives are created with 7-Zip's own `7za.exe` (LGPL), which ships beside Arca; see `third-party/7-Zip/README.md`.
 
 ## Windows 11 Explorer
@@ -53,7 +53,7 @@ certificate the PC trusts, and Arca's certificate is self-made (no paid signing)
 **Drop files onto an archive** in File Explorer (a .zip, .7z or .tar) and Arca opens it and adds them, asking first
 about any it would replace. This is part of Arca's Explorer integration (the "Show Arca in File Explorer's right-click
 menu" option turns both on and off). Where Windows' own ZIP folders are the default for .zip files, dropping onto a .zip
-keeps Windows' behaviour.
+keeps Windows' behavior.
 
 Arca can also build a local, incremental SQLite catalog of archive contents for external search providers. Run `Arca.exe --index-archives <catalog.db> <directory> [directory...]` to scan roots, update changed archives, and remove stale entries. The catalog API is documented in [Incremental archive catalog](docs/incremental-archive-catalog.md). Without a command line: **Options › Search inside archives…** chooses the folders and has **Update now**; Arca then keeps `%LOCALAPPDATA%\Arca\catalog.db` (where Porta's search looks) up to date when it starts, at most every 6 hours.
 
@@ -103,7 +103,7 @@ Needs the .NET 10 SDK and Visual Studio C++ build tools (x64). `dotnet test test
 `dotnet build src/Arca -c Debug` builds the app (Windows only). The signed release also builds a sparse MSIX identity package
 for the Windows 11 context menu using the Windows SDK `makeappx.exe` and `signtool.exe`.
 
-## Licence
+## License
 
-MIT. See [LICENSE](LICENSE); a copy ships beside Arca.exe as `LICENSE.txt`. Bundled 7-Zip keeps its own licence
+MIT. See [LICENSE](LICENSE); a copy ships beside Arca.exe as `LICENSE.txt`. Bundled 7-Zip keeps its own license
 (`third-party/7-Zip/License.txt`), and so do the libraries Arca uses.
