@@ -66,6 +66,8 @@ public sealed partial class MainWindow : Window
         ExplorerMenuItem.IsEnabled = DefaultAppsItem.IsEnabled = !AppBuild.IsTestBuild;
         // As wide as the window, so that a long name is shortened instead of pushing the other columns out of it.
         DetailsPane.SizeChanged += (_, e) => DetailsTable.Width = Math.Max(DetailsTable.MinWidth, e.NewSize.Width);
+        WatchForMouseDrag(EntryList);
+        WatchForMouseDrag(ThumbGrid);
         ArchiveIndexer.RefreshInBackgroundIfDue(_settings);
         UpdateHeaders();
         ApplyView(_settings.View);
