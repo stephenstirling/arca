@@ -71,7 +71,8 @@ internal static class CabArchiveService
         Directory.CreateDirectory(root);
 
         var result = new ExtractResult { Destination = root };
-        var only = options.Only?.Select(ArchivePaths.Normalize).ToList();
+        var ticker = new ProgressTicker(progress);
+        var only = EntrySelection.From(options.Only);
         var strip = ArchivePaths.Normalize(options.StripPrefix);
         var mark = options.PropagateMarkOfTheWeb ? MarkOfTheWeb.Read(archivePath) : null;
         var duplicateNames = entries.Where(e => !e.IsDirectory)
@@ -90,7 +91,7 @@ internal static class CabArchiveService
                 result.Skipped.Add(new SkippedEntry(entry.Path, "the cabinet contains multiple files with this name, so the entry is ambiguous"));
                 continue;
             }
-            if (only is not null && !only.Any(p => ArchivePaths.IsUnder(normalized, p))) continue;
+            if (only?.Contains(normalized) == false) continue;
 
             var target = normalized;
             if (strip.Length > 0 && ArchivePaths.IsUnder(normalized, strip))
@@ -105,6 +106,7 @@ internal static class CabArchiveService
                 continue;
             }
 
+            var renamed = false;
             if (File.Exists(fullPath))
             {
                 if (options.Overwrite == OverwriteMode.Skip)
@@ -112,7 +114,11 @@ internal static class CabArchiveService
                     result.Skipped.Add(new SkippedEntry(entry.Path, "a file with that name already exists"));
                     continue;
                 }
-                if (options.Overwrite == OverwriteMode.Rename) fullPath = ArchiveService.UniquePath(fullPath);
+                if (options.Overwrite == OverwriteMode.Rename)
+                {
+                    fullPath = ArchiveService.UniquePath(fullPath);
+                    renamed = true;
+                }
             }
 
             string? temporaryPath = null;
@@ -132,6 +138,7 @@ internal static class CabArchiveService
                         if (next >= options.Limits.MinBytesForRatioCheck && archiveLength > 0 &&
                             (double)next / archiveLength > options.Limits.MaxRatio)
                             return $"Stopped: the output is more than {options.Limits.MaxRatio:N0} times the size of the cabinet.";
+                        ticker.Report(entry.Path, result.FilesExtracted, next);
                         return null;
                     }, cancellationToken);
                 }
@@ -159,6 +166,7 @@ internal static class CabArchiveService
                 total += read.Bytes;
                 result.BytesWritten = total;
                 result.FilesExtracted++;
+                if (renamed) result.Renamed++;
                 progress?.Report(new ExtractProgress(entry.Path, result.FilesExtracted, total));
             }
             catch (OperationCanceledException) { throw; }
@@ -189,6 +197,7 @@ internal static class CabArchiveService
         var entries = ReadEntries(archivePath, limits.MaxEntries, out var tooMany);
         var archiveLength = new FileInfo(archivePath).Length;
         var result = new TestResult();
+        var ticker = new ProgressTicker(progress);
         var duplicates = entries.Where(e => !e.IsDirectory)
             .GroupBy(e => ArchivePaths.Normalize(e.Path), StringComparer.OrdinalIgnoreCase)
             .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -213,6 +222,7 @@ internal static class CabArchiveService
                     if (next >= limits.MinBytesForRatioCheck && archiveLength > 0 &&
                         (double)next / archiveLength > limits.MaxRatio)
                         return "Stopped: the cabinet exceeded the configured expansion-ratio limit.";
+                    ticker.Report(entry.Path, result.FilesOk + result.Failed.Count, next);
                     return null;
                 }, cancellationToken);
 

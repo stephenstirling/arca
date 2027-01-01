@@ -138,7 +138,7 @@ internal static class SevenZipCli
             {
                 var pct = Math.Clamp(int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), 0, 100);
                 var name = m.Groups["name"].Success ? m.Groups["name"].Value.Trim() : "";
-                progress?.Report(new ExtractProgress(name, 0, totalBytes * pct / 100));
+                progress?.Report(new ExtractProgress(name, 0, totalBytes * pct / 100, totalBytes));
             }
         }
         process.WaitForExit();
@@ -197,7 +197,7 @@ internal static class SevenZipCli
         return groups;
     }
 
-    private static long SafeLength(string file)
+    internal static long SafeLength(string file)
     {
         try { return new FileInfo(file).Length; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
