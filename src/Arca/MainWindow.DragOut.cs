@@ -1,11 +1,6 @@
 using Arca.Core;
 using Microsoft.UI.Dispatching;
-using Microsoft.UI.Input;
-using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using WinRT.Interop;
@@ -58,70 +53,23 @@ public sealed partial class MainWindow
 
     private void EntryList_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
     {
-        if (DragOut.MouseButtonDown || PrepareDrag(e.Items.OfType<EntryRow>()) is not { } drag)
+        var nodes = e.Items.OfType<EntryRow>().Where(r => r.Node is { UnsafeReason: null }).Select(r => r.Node!).ToList();
+        if (_listing is not { } listing || _busy || _draggingOut || nodes.Count == 0)
         {
             e.Cancel = true;
-            if (DragOut.MouseButtonDown) StartMouseDrag(e.Items.OfType<EntryRow>().ToList());
             return;
         }
-        DragWithTouch(e.Data, drag);
-    }
-
-    /// <summary>
-    /// Notices a drag with the mouse. WinUI raises DragItemsStarting for one too, except when Arca runs as administrator;
-    /// whichever comes first starts the same drag.
-    /// </summary>
-    private void WatchForMouseDrag(ListViewBase list)
-    {
-        (EntryRow Row, Windows.Foundation.Point At)? pressed = null;
-        list.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
-        {
-            var point = e.GetCurrentPoint(list);
-            pressed = point.PointerDeviceType == PointerDeviceType.Mouse && point.Properties.IsLeftButtonPressed && RowAt(e.OriginalSource) is { Node: not null } row
-                ? (row, point.Position) : null;
-        }), handledEventsToo: true);
-        list.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => pressed = null), handledEventsToo: true);
-        list.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, e) =>
-        {
-            if (pressed is not { } from) return;
-            var point = e.GetCurrentPoint(list);
-            if (!point.Properties.IsLeftButtonPressed) { pressed = null; return; }
-            if (Math.Abs(point.Position.X - from.At.X) < 6 && Math.Abs(point.Position.Y - from.At.Y) < 6) return;
-            pressed = null;
-            // As in File Explorer: a selected row takes the whole selection along, any other row goes alone.
-            StartMouseDrag(list.SelectedItems.Contains(from.Row) ? list.SelectedItems.OfType<EntryRow>().ToList() : [from.Row]);
-        }), handledEventsToo: true);
-
-        static EntryRow? RowAt(object source)
-        {
-            for (var at = source as DependencyObject; at is not null; at = VisualTreeHelper.GetParent(at))
-                if (at is SelectorItem item) return item.Content as EntryRow;
-            return null;
-        }
-    }
-
-    /// <summary>Begins once WinUI is done with this movement of the mouse.</summary>
-    private void StartMouseDrag(IReadOnlyList<EntryRow> rows) =>
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.High, () =>
-        {
-            if (!_busy && !_draggingOut && DragOut.MouseButtonDown && PrepareDrag(rows) is { } drag) _ = DragWithMouseAsync(drag);
-        });
-
-    /// <summary>What to unpack for these rows, or null when they can't be dragged now (said in the window when there is something to do about it).</summary>
-    private DragRequest? PrepareDrag(IEnumerable<EntryRow> rows)
-    {
-        var nodes = rows.Where(r => r.Node is { UnsafeReason: null }).Select(r => r.Node!).ToList();
-        if (_listing is not { } listing || _busy || _draggingOut || nodes.Count == 0) return null;
         var files = nodes.SelectMany(n => n.IsFolder ? n.Descendants().Prepend(n) : new[] { n }).Where(n => !n.IsFolder).Distinct().ToList();
         if (_password is null && files.Any(n => n.IsEncrypted))
         {
+            e.Cancel = true;
             ShowMessage(InfoBarSeverity.Informational, "These files need the password",
                 "Use Extract To for password-protected files: it asks for the password first. After that, dragging works too.");
-            return null;
+            return;
         }
 
         var strip = FindBox.Text.Trim().Length == 0 ? _current?.FullPath ?? "" : "";
-        return new DragRequest(listing, new ExtractOptions
+        var drag = new DragRequest(listing, new ExtractOptions
         {
             Password = _password,
             Only = nodes.Select(n => n.FullPath).ToList(),
@@ -130,10 +78,20 @@ public sealed partial class MainWindow
         },
             nodes.Select(n => (strip.Length > 0 ? n.FullPath[(strip.Length + 1)..] : n.FullPath).Split('/')[0]).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             files.Sum(n => Math.Max(0, n.Size)), files.Count);
+
+        if (DragOut.MouseButtonDown)
+        {
+            // Started once WinUI has let go of the mouse.
+            e.Cancel = true;
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.High, () => _ = DragWithMouseAsync(drag));
+            return;
+        }
+        DragWithTouch(e.Data, drag);
     }
 
     private async Task DragWithMouseAsync(DragRequest drag)
     {
+        if (_busy || _draggingOut || !DragOut.MouseButtonDown) return;
         var copy = new DragCopy();
         DropSpot? spot = null;
         string? direct = null;
