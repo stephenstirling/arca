@@ -16,18 +16,35 @@ internal static class DragOut
     /// <summary>False for touch and pen, which Windows' own drag and drop doesn't follow.</summary>
     public static bool MouseButtonDown => (GetAsyncKeyState(1) | GetAsyncKeyState(2)) < 0;
 
-    /// <summary>Drags until the button is released or Esc is pressed. Returns whether the files were handed to what was under the pointer.</summary>
-    public static bool Run(IntPtr window, Files files, Source source)
+    /// <summary>
+    /// Drags until the button is released or Esc is pressed. Returns whether the files were handed to what was under the pointer.
+    /// On a thread of its own: while another program takes the files, this waits, and Arca's window has to stay alive.
+    /// </summary>
+    public static Task<bool> RunAsync(Files files, Source source)
     {
-        OleInitialize(IntPtr.Zero);
-        using var over = new CancellationTokenSource();
-        PassMouseAlong(GetCurrentThreadId(), over.Token);
-        try { return SHDoDragDrop(window, files, source, 1 /* copy */, out var effect) == Dropped && effect != 0; }
-        finally
+        var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
         {
-            over.Cancel();
-            OleUninitialize();
-        }
+            OleInitialize(IntPtr.Zero);
+            using var over = new CancellationTokenSource();
+            try
+            {
+                PassMouseAlong(GetCurrentThreadId(), over.Token);
+                bool accepted = SHDoDragDrop(IntPtr.Zero, files, source, 1 /* copy */, out var effect) == Dropped && effect != 0;
+                over.Cancel();
+                result.SetResult(accepted);
+                if (files.CopiesLater) PumpUntil(files.Finished);   // File Explorer still talks to this thread while it copies
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { result.TrySetException(ex); }
+            finally
+            {
+                over.Cancel();
+                OleUninitialize();
+            }
+        }) { IsBackground = true, Name = "Drag out" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return result.Task;
     }
 
     /// <summary>
@@ -85,6 +102,7 @@ internal static class DragOut
         private static readonly short Performed = (short)RegisterClipboardFormatW("Performed DropEffect");
         private readonly Dictionary<short, STGMEDIUM> _extras = new();   // the drag picture and the like, which Windows keeps here
         private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly object _unpacking = new();
         private IReadOnlyList<string>? _files;
 
         /// <summary>The files were asked for after the drop.</summary>
@@ -104,10 +122,13 @@ internal static class DragOut
         public void GetData(ref FORMATETC format, out STGMEDIUM medium)
         {
             medium = default;
-            if (_extras.TryGetValue(format.cfFormat, out var extra))
+            lock (_extras)   // other programs ask on threads of their own
             {
-                Marshal.ThrowExceptionForHR(CopyStgMedium(ref extra, out medium));
-                return;
+                if (_extras.TryGetValue(format.cfFormat, out var extra))
+                {
+                    Marshal.ThrowExceptionForHR(CopyStgMedium(ref extra, out medium));
+                    return;
+                }
             }
             if (format.cfFormat != FileDrop || (format.tymed & TYMED.TYMED_HGLOBAL) == 0) throw Error(NoSuchFormat);
 
@@ -120,10 +141,13 @@ internal static class DragOut
             }
             else
             {
-                if (!Asked)
+                lock (_unpacking)
                 {
-                    Asked = true;
-                    _files = unpack();
+                    if (!Asked)
+                    {
+                        Asked = true;
+                        _files = unpack();
+                    }
                 }
                 files = _files ?? throw Error(Aborted);
             }
@@ -131,8 +155,11 @@ internal static class DragOut
             medium.unionmember = FileList(files);
         }
 
-        public int QueryGetData(ref FORMATETC format) =>
-            _extras.ContainsKey(format.cfFormat) || format.cfFormat == FileDrop && (format.tymed & TYMED.TYMED_HGLOBAL) != 0 ? Ok : NoSuchFormat;
+        public int QueryGetData(ref FORMATETC format)
+        {
+            if (format.cfFormat == FileDrop && (format.tymed & TYMED.TYMED_HGLOBAL) != 0) return Ok;
+            lock (_extras) return _extras.ContainsKey(format.cfFormat) ? Ok : NoSuchFormat;
+        }
 
         public void SetData(ref FORMATETC format, ref STGMEDIUM medium, bool release)
         {
@@ -148,15 +175,20 @@ internal static class DragOut
             }
             var kept = medium;
             if (!release) Marshal.ThrowExceptionForHR(CopyStgMedium(ref medium, out kept));
-            if (_extras.Remove(format.cfFormat, out var old)) ReleaseStgMedium(ref old);
-            _extras[format.cfFormat] = kept;
+            lock (_extras)
+            {
+                if (_extras.Remove(format.cfFormat, out var old)) ReleaseStgMedium(ref old);
+                _extras[format.cfFormat] = kept;
+            }
         }
 
         public IEnumFORMATETC EnumFormatEtc(DATADIR direction)
         {
             if (direction != DATADIR.DATADIR_GET) throw Error(NotImplemented);
-            var formats = _extras.Select(e => (Format: e.Key, e.Value.tymed)).Prepend((FileDrop, TYMED.TYMED_HGLOBAL))
-                .Select(f => new FORMATETC { cfFormat = f.Item1, dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = f.Item2 }).ToArray();
+            FORMATETC[] formats;
+            lock (_extras)
+                formats = _extras.Select(e => (e.Key, e.Value.tymed)).Prepend((FileDrop, TYMED.TYMED_HGLOBAL))
+                    .Select(f => new FORMATETC { cfFormat = f.Item1, dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = f.Item2 }).ToArray();
             Marshal.ThrowExceptionForHR(SHCreateStdEnumFmtEtc((uint)formats.Length, formats, out var list));
             return list;
         }
@@ -190,19 +222,14 @@ internal static class DragOut
         }
     }
 
-    /// <summary>Waits for <paramref name="task"/> with the window alive: Windows is waiting for an answer meanwhile, so this can't simply return.</summary>
-    public static void PumpUntil(Task task)
+    /// <summary>Waits for <paramref name="task"/> while answering other programs.</summary>
+    private static void PumpUntil(Task task)
     {
         while (!task.IsCompleted)
         {
             MsgWaitForMultipleObjectsEx(0, IntPtr.Zero, 50, 0x04FF /* any input */, 0x0004 /* also input seen before */);
             while (!task.IsCompleted && PeekMessageW(out var message, IntPtr.Zero, 0, 0, 1 /* take it */))
             {
-                if (message.Id == 0x0012 /* quit */)
-                {
-                    PostQuitMessage((int)message.W);
-                    return;
-                }
                 TranslateMessage(ref message);
                 DispatchMessageW(ref message);
             }
@@ -261,7 +288,6 @@ internal static class DragOut
     [DllImport("user32.dll")] private static extern bool PeekMessageW(out Message message, IntPtr window, uint first, uint last, uint remove);
     [DllImport("user32.dll")] private static extern bool TranslateMessage(ref Message message);
     [DllImport("user32.dll")] private static extern IntPtr DispatchMessageW(ref Message message);
-    [DllImport("user32.dll")] private static extern void PostQuitMessage(int code);
     [DllImport("kernel32.dll")] private static extern IntPtr GlobalAlloc(uint flags, nint bytes);
     [DllImport("kernel32.dll")] private static extern IntPtr GlobalLock(IntPtr memory);
     [DllImport("kernel32.dll")] private static extern bool GlobalUnlock(IntPtr memory);

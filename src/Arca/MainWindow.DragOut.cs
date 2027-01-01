@@ -3,7 +3,6 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
-using WinRT.Interop;
 
 namespace Arca;
 
@@ -98,13 +97,7 @@ public sealed partial class MainWindow
         DragOut.Files files = null!;
         files = new DragOut.Files(drag.Names.Select(n => Path.Combine(copy.Folder, n)).ToList(), () =>
         {
-            // Windows, and the program it was dropped on, wait here until the files are there; Arca's own window stays alive.
-            if (DispatcherQueue.HasThreadAccess)
-            {
-                var unpacking = UnpackForDropAsync(drag, copy, spot);
-                DragOut.PumpUntil(unpacking);
-                return unpacking.IsCompleted ? unpacking.Result : null;
-            }
+            // The program they were dropped on waits here until the files are there; Arca's window, on its own thread, doesn't.
             var done = new TaskCompletionSource<IReadOnlyList<string>?>();
             if (!DispatcherQueue.TryEnqueue(async () => done.SetResult(await UnpackForDropAsync(drag, copy, spot)))) return null;
             return done.Task.Result;
@@ -123,7 +116,7 @@ public sealed partial class MainWindow
 
         _draggingOut = true;
         bool accepted = false;
-        try { accepted = DragOut.Run(WindowNative.GetWindowHandle(this), files, source); }
+        try { accepted = await DragOut.RunAsync(files, source); }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             ShowMessage(InfoBarSeverity.Error, "Couldn't drag those files out", ex.Message);
