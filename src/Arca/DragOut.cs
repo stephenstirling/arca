@@ -20,9 +20,36 @@ internal static class DragOut
     public static bool Run(IntPtr window, Files files, Source source)
     {
         OleInitialize(IntPtr.Zero);
+        using var over = new CancellationTokenSource();
+        PassMouseAlong(GetCurrentThreadId(), over.Token);
         try { return SHDoDragDrop(window, files, source, 1 /* copy */, out var effect) == Dropped && effect != 0; }
-        finally { OleUninitialize(); }
+        finally
+        {
+            over.Cancel();
+            OleUninitialize();
+        }
     }
+
+    /// <summary>
+    /// WinUI keeps the mouse's messages to itself, and Windows' drag and drop waits for them for ever. So its window, the one
+    /// that holds the mouse during a drag, is told where the pointer is, and when the button goes up or Esc is pressed.
+    /// </summary>
+    private static void PassMouseAlong(uint thread, CancellationToken over) => new Thread(() =>
+    {
+        while (!over.IsCancellationRequested)
+        {
+            var state = new ThreadWindows { Size = Marshal.SizeOf<ThreadWindows>() };
+            if (GetGUIThreadInfo(thread, ref state) && state.Capture != IntPtr.Zero && GetCursorPos(out var at))
+            {
+                ScreenToClient(state.Capture, ref at);
+                var where = (IntPtr)((at.Y & 0xFFFF) << 16 | at.X & 0xFFFF);
+                if (GetAsyncKeyState(0x1B /* Esc */) < 0) PostMessageW(state.Capture, 0x0100 /* key down */, 0x1B, 0);
+                else if (MouseButtonDown) PostMessageW(state.Capture, 0x0200 /* mouse moved */, 1, where);
+                else PostMessageW(state.Capture, 0x0202 /* button up */, 0, where);
+            }
+            Thread.Sleep(15);
+        }
+    }) { IsBackground = true, Name = "Mouse during a drag" }.Start();
 
     private const int Ok = 0, Dropped = 0x00040100, Canceled = 0x00040101, DefaultCursors = 0x00040102;
     private const int NotImplemented = unchecked((int)0x80004001), NoSuchFormat = unchecked((int)0x80040064), NotNow = unchecked((int)0x8000000A),
@@ -212,6 +239,9 @@ internal static class DragOut
     private struct Message { public IntPtr Window; public uint Id; public IntPtr W, L; public uint Time; public int X, Y; }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct ThreadWindows { public int Size, Flags; public IntPtr Active, Focus, Capture, Menu, Move, Caret; public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct IoCounters { public ulong Reads, Writes, Others, Read, Written, Other; }
 
     [DllImport("ole32.dll")] private static extern int OleInitialize(IntPtr reserved);
@@ -223,6 +253,10 @@ internal static class DragOut
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterClipboardFormatW(string name);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out DropTargetFinder.Point point);
+    [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref DropTargetFinder.Point point);
+    [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref ThreadWindows state);
+    [DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] private static extern uint MsgWaitForMultipleObjectsEx(uint count, IntPtr handles, uint ms, uint wake, uint flags);
     [DllImport("user32.dll")] private static extern bool PeekMessageW(out Message message, IntPtr window, uint first, uint last, uint remove);
     [DllImport("user32.dll")] private static extern bool TranslateMessage(ref Message message);
