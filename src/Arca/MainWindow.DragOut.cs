@@ -112,7 +112,7 @@ public sealed partial class MainWindow
         var source = new DragOut.Source(at =>
         {
             spot = at;
-            if (at.Folder is { } folder && DropTargetFinder.CanWrite(folder))
+            if (at.Folder is { } folder)
             {
                 direct = folder;
                 return true;

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Arca;
 
-/// <summary>What is under the pointer when files are dropped. <see cref="Folder"/> is only set when Arca is certain of it.</summary>
+/// <summary>What is under the pointer when files are dropped. <see cref="Folder"/> is only set when Arca is certain of it and may write there.</summary>
 internal sealed record DropSpot(string? Folder, bool IsExplorer, bool IsArca, uint Process);
 
 /// <summary>
@@ -13,6 +13,7 @@ internal sealed record DropSpot(string? Folder, bool IsExplorer, bool IsArca, ui
 /// </summary>
 internal static class DropTargetFinder
 {
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(4);
     private const int ListItem = 50007, DataItem = 50029, List = 50008;
 
     public static DropSpot At(Point point)
@@ -21,10 +22,13 @@ internal static class DropTargetFinder
         GetWindowThreadProcessId(window, out var process);
         if (process == (uint)Environment.ProcessId) return new(null, false, true, process);
         if (!IsExplorer(process)) return new(null, false, false, process);
-        string? folder = null;
-        try { folder = ShownFolder(window) is { } shown ? FolderAt(point, shown) : null; }
-        catch (Exception ex) when (ex is COMException or InvalidCastException or IOException or UnauthorizedAccessException or ArgumentException) { }
-        return new(folder, true, false, process);
+        // Away from the window's own thread, and not for long: these questions are answered by File Explorer, which may be busy.
+        var asking = Task.Run(() =>
+        {
+            try { return ShownFolder(window) is { } shown ? FolderAt(point, shown) is { } folder && CanWrite(folder) ? folder : null : null; }
+            catch (Exception ex) when (ex is COMException or InvalidCastException or IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+        });
+        return new(asking.Wait(Patience) ? asking.Result : null, true, false, process);
     }
 
     /// <summary>The process whose window is at <paramref name="point"/>.</summary>
@@ -107,7 +111,7 @@ internal static class DropTargetFinder
     }
 
     /// <summary>Whether Arca may write in <paramref name="folder"/>: a protected one is left to Explorer, which can ask for permission.</summary>
-    public static bool CanWrite(string folder)
+    private static bool CanWrite(string folder)
     {
         try
         {
