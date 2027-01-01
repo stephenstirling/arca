@@ -118,9 +118,6 @@ internal static class DragOut
         /// <summary>The files were asked for after the drop.</summary>
         public bool Asked { get; private set; }
 
-        /// <summary>Windows finished, and reported that nothing was copied.</summary>
-        public bool CopiedNothing { get; private set; }
-
         /// <summary>Set once the button is released.</summary>
         public DropSpot? Spot { get; set; }
 
@@ -174,15 +171,8 @@ internal static class DragOut
         public void SetData(ref FORMATETC format, ref STGMEDIUM medium, bool release)
         {
             // File Explorer reports here when its own copying is done.
-            if (format.cfFormat == Performed)
-            {
-                if (medium.tymed == TYMED.TYMED_HGLOBAL)
-                {
-                    CopiedNothing = Marshal.ReadInt32(GlobalLock(medium.unionmember)) == 0;
-                    GlobalUnlock(medium.unionmember);
-                }
-                _finished.TrySetResult();
-            }
+            // What it reports is no use: "copied", also when the copy was stopped or refused.
+            if (format.cfFormat == Performed) _finished.TrySetResult();
             var kept = medium;
             if (!release) Marshal.ThrowExceptionForHR(CopyStgMedium(ref medium, out kept));
             lock (_extras)

@@ -871,7 +871,8 @@ public sealed partial class MainWindow : Window
     }
 
     /// <param name="by">Set when Windows or another program put the files in their place, from Arca's temporary copy.</param>
-    private void ShowExtractResult(ExtractResult result, DropSpot? by = null)
+    /// <param name="unsure">What to say instead when it isn't certain that the files arrived.</param>
+    private void ShowExtractResult(ExtractResult result, DropSpot? by = null, (string Title, string Message)? unsure = null)
     {
         var folder = by is null ? result.Destination : by.Folder;
         var open = folder is null ? null : OpenFolderButton(folder);
@@ -885,7 +886,8 @@ public sealed partial class MainWindow : Window
 
         var title = $"Extracted {result.FilesExtracted:N0} {Plural(result.FilesExtracted, "file")}" + (folder is null ? "" : " to " + FolderName(folder));
         var message = ArchiveService.FormatBytes(result.BytesWritten)
-            + (folder is not null ? " in " + folder : by!.IsExplorer ? ", where you dropped them." : ", to the app you dropped them on.");
+            + (folder is not null ? " in " + folder : ", to the app you dropped them on.");
+        if (unsure is { } said) (title, message) = said;
         if (result.Renamed > 0)
             message += $"\n{result.Renamed:N0} {(result.Renamed == 1 ? "name was" : "names were")} already taken, so a number was added, like \"photo (1).jpg\". Nothing was replaced.";
         if (result.Skipped.Count > 0)
@@ -898,7 +900,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            ShowMessage(InfoBarSeverity.Success, title, message, open);
+            ShowMessage(unsure is null ? InfoBarSeverity.Success : InfoBarSeverity.Informational, title, message, open);
             OperationNotifications.Show(title, message);
         }
     }

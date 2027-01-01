@@ -203,18 +203,32 @@ public sealed partial class MainWindow
             }
             bool finished = files.CopiesLater && await WaitForWindowsAsync(drag, files);
             if (!finished) keep = TimeSpan.FromHours(1);
-            if (finished && files.CopiedNothing)
-            {
-                ShowMessage(InfoBarSeverity.Informational, "Windows didn't copy the files", "The copy was stopped, or Windows couldn't write there.");
-                return;
-            }
-            ShowExtractResult(result, files.Spot);
+            var unsure = files.Spot!.IsExplorer ? await CheckCopyAsync(copy, files, stillCopying: files.CopiesLater && !finished) : null;
+            ShowExtractResult(result, files.Spot, unsure);
         }
         finally
         {
             SetBusy(null);
             copy.DeleteAfter(keep);
         }
+    }
+
+    /// <summary>
+    /// Null when all files are in the folder. Otherwise what to say instead: File Explorer doesn't tell whether its copy was stopped
+    /// or refused, so Arca looks for itself, and where it can't look it doesn't claim that they arrived.
+    /// </summary>
+    private static async Task<(string Title, string Message)?> CheckCopyAsync(DragCopy copy, DragOut.Files files, bool stillCopying)
+    {
+        if (stillCopying) return ("Windows is still copying the files", "Its own window shows how far it is.");
+        int count = copy.Result!.FilesExtracted;
+        if (files.Spot!.Folder is not { } folder)
+            return ($"Windows has finished with the {count:N0} {Plural(count, "file")}",
+                "They are where you dropped them, unless you stopped the copy or skipped some: Arca can't check that place.");
+
+        var (arrived, total) = await Task.Run(() => CopyCheck.Count(copy.Result.Destination, folder));
+        if (arrived == total) return null;
+        const string Why = "The copy may have been stopped or not allowed, or the files were given another name because theirs was taken.";
+        return (arrived == 0 ? $"The files aren't in {FolderName(folder)}" : $"{arrived:N0} of {total:N0} files are in {FolderName(folder)}", Why);
     }
 
     /// <summary>False when the user didn't want to wait for the end.</summary>
@@ -254,7 +268,8 @@ public sealed partial class MainWindow
                     foreach (var path in paths)
                         items.Add(Directory.Exists(path) ? await StorageFolder.GetFolderFromPathAsync(path) : await StorageFile.GetFileFromPathAsync(path));
                     request.SetData(items);
-                    ShowExtractResult(copy.Result!, new DropSpot(0) { IsExplorer = true });
+                    int count = copy.Result!.FilesExtracted;
+                    ShowExtractResult(copy.Result, new DropSpot(0), ($"Unpacked {count:N0} {Plural(count, "file")}", "Windows is now copying to where you dropped them."));
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {

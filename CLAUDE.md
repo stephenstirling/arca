@@ -24,7 +24,8 @@ src\Arca\bin\Debug\net10.0-windows10.0.19041.0\win-x64\Arca.exe  [archive file]
   `ArchiveWriter.cs` (creates archives), `EditedFile.cs` (a file opened from an archive, watched so edits can be saved back), `SelfExtractor.cs` (self-extracting .exe: 7-Zip's 7z.sfx plus a 7z), `SevenZipCli.cs` (runs the bundled 7za.exe for 7z and password-protected
   archives), `FileAssociations.cs` (what Arca registers for "Open with"), `Crc32.cs`, `MarkOfTheWeb.cs`, `Models.cs`,
   `PictureDecoder.cs` (has pictures decoded in a separate, limited helper process; never decode an archive's picture in Arca itself),
-  `ThumbnailPlan.cs` and `ThumbnailLoader.cs` (which thumbnails to make and when; in memory only, and paused before anything else uses the archive), `JumpReader.cs`
+  `ThumbnailPlan.cs` and `ThumbnailLoader.cs` (which thumbnails to make and when; in memory only, and paused before anything else uses the archive), `JumpReader.cs`,
+  `CopyCheck.cs` (did the files that File Explorer copied really arrive)
 - `src/Arca/` - the WinUI 3 app. `Program.cs` entry point, `Cli.cs` (the switches Integra uses),
   `MainWindow.xaml(.cs)` the WinRAR-style window (menu, toolbar, path bar, file list, status bar, light/dark),
   `Associations.cs` writes the "Open with" / Default apps registration for `--register` and on every start of a release (`--unregister` removes it),
