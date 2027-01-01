@@ -20,7 +20,7 @@ internal static class DragOut
     /// Drags until the button is released or Esc is pressed. Returns whether the files were handed to what was under the pointer.
     /// On a thread of its own: while another program takes the files, this waits, and Arca's window has to stay alive.
     /// </summary>
-    public static Task<bool> RunAsync(Files files, Source source)
+    public static Task<bool> RunAsync(Files files, Source source, (IntPtr Bitmap, int Width, int Height) picture)
     {
         var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
@@ -29,6 +29,7 @@ internal static class DragOut
             using var over = new CancellationTokenSource();
             try
             {
+                ShowPicture(files, picture);
                 PassMouseAlong(GetCurrentThreadId(), over.Token);
                 bool accepted = SHDoDragDrop(IntPtr.Zero, files, source, 1 /* copy */, out var effect) == Dropped && effect != 0;
                 over.Cancel();
@@ -45,6 +46,15 @@ internal static class DragOut
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         return result.Task;
+    }
+
+    /// <summary>The picture that follows the pointer. Without one Windows shows an empty square.</summary>
+    private static void ShowPicture(Files files, (IntPtr Bitmap, int Width, int Height) picture)
+    {
+        if (picture.Bitmap == IntPtr.Zero) return;
+        var image = new DragImage { Width = picture.Width, Height = picture.Height, X = picture.Width / 2, Y = picture.Height / 2, Bitmap = picture.Bitmap, NoColor = 0xFFFFFFFF };
+        // Windows keeps the bitmap when this succeeds.
+        if (((IDragSourceHelper)new DragDropHelper()).InitializeFromBitmap(ref image, files) != Ok) DeleteObject(picture.Bitmap);
     }
 
     /// <summary>
@@ -269,6 +279,18 @@ internal static class DragOut
     private struct ThreadWindows { public int Size, Flags; public IntPtr Active, Focus, Capture, Menu, Move, Caret; public int Left, Top, Right, Bottom; }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct DragImage { public int Width, Height, X, Y; public IntPtr Bitmap; public uint NoColor; }
+
+    [ComImport, Guid("4657278A-411B-11D2-839A-00C04FD918D0")]
+    private class DragDropHelper;
+
+    [ComImport, Guid("DE5BF786-477A-11D2-839D-00C04FD918D0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IDragSourceHelper
+    {
+        [PreserveSig] int InitializeFromBitmap(ref DragImage image, IDataObject data);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct IoCounters { public ulong Reads, Writes, Others, Read, Written, Other; }
 
     [DllImport("ole32.dll")] private static extern int OleInitialize(IntPtr reserved);
@@ -280,6 +302,7 @@ internal static class DragOut
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterClipboardFormatW(string name);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out DropTargetFinder.Point point);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr item);
     [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref DropTargetFinder.Point point);
     [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref ThreadWindows state);
     [DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);

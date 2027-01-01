@@ -3,8 +3,21 @@ using System.Runtime.InteropServices;
 
 namespace Arca;
 
-/// <summary>What is under the pointer when files are dropped. <see cref="Folder"/> is only set when Arca is certain of it and may write there.</summary>
-internal sealed record DropSpot(string? Folder, bool IsExplorer, bool IsArca, uint Process);
+/// <summary>What is under the pointer when files are dropped.</summary>
+internal sealed record DropSpot(uint Process)
+{
+    /// <summary>The folder the files will land in, only when Arca is certain of it.</summary>
+    public string? Folder { get; init; }
+
+    /// <summary>Arca may write in <see cref="Folder"/>. A protected one is left to File Explorer, which can ask for permission.</summary>
+    public bool CanWrite { get; init; }
+
+    /// <summary>The folder the window shows, which is likely on the same drive even when the files go elsewhere.</summary>
+    public string? Shown { get; init; }
+
+    public bool IsExplorer { get; init; }
+    public bool IsArca { get; init; }
+}
 
 /// <summary>
 /// Works out which folder a File Explorer window, or the desktop, would put dropped files in, so that Arca can write
@@ -20,15 +33,26 @@ internal static class DropTargetFinder
     {
         var window = WindowFromPoint(point);
         GetWindowThreadProcessId(window, out var process);
-        if (process == (uint)Environment.ProcessId) return new(null, false, true, process);
-        if (!IsExplorer(process)) return new(null, false, false, process);
-        // Away from the window's own thread, and not for long: these questions are answered by File Explorer, which may be busy.
-        var asking = Task.Run(() =>
+        if (process == (uint)Environment.ProcessId) return new(process) { IsArca = true };
+        var spot = new DropSpot(process) { IsExplorer = IsExplorer(process) };
+        if (!spot.IsExplorer) return spot;
+
+        // Not for long: File Explorer answers these questions, and it may be busy. On a thread of the kind that Windows
+        // insists on for some of them (an STA).
+        DropSpot? found = null;
+        var asking = new Thread(() =>
         {
-            try { return ShownFolder(window) is { } shown ? FolderAt(point, shown) is { } folder && CanWrite(folder) ? folder : null : null; }
-            catch (Exception ex) when (ex is COMException or InvalidCastException or IOException or UnauthorizedAccessException or ArgumentException) { return null; }
-        });
-        return new(asking.Wait(Patience) ? asking.Result : null, true, false, process);
+            try
+            {
+                var shown = ShownFolder(window);
+                var folder = shown is null ? null : FolderAt(point, shown);
+                found = spot with { Shown = shown, Folder = folder, CanWrite = folder is not null && CanWrite(folder) };
+            }
+            catch (Exception ex) when (ex is COMException or InvalidCastException or IOException or UnauthorizedAccessException or ArgumentException) { }
+        }) { IsBackground = true, Name = "Drop folder" };
+        asking.SetApartmentState(ApartmentState.STA);
+        asking.Start();
+        return asking.Join(Patience) && found is not null ? found : spot;
     }
 
     /// <summary>The process whose window is at <paramref name="point"/>.</summary>
@@ -110,7 +134,6 @@ internal static class DropTargetFinder
         return Directory.Exists(path) && !Directory.EnumerateFiles(shown, name + ".*").Any() ? path : null;
     }
 
-    /// <summary>Whether Arca may write in <paramref name="folder"/>: a protected one is left to Explorer, which can ask for permission.</summary>
     private static bool CanWrite(string folder)
     {
         try

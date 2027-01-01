@@ -14,7 +14,7 @@ public sealed partial class MainWindow
 {
     private static string DragRoot => Path.Combine(AppBuild.TempFolder, "Drag");
 
-    private sealed record DragRequest(ArchiveListing Listing, ExtractOptions Options, IReadOnlyList<string> Names, long Bytes, int Files);
+    private sealed record DragRequest(ArchiveListing Listing, ExtractOptions Options, IReadOnlyList<string> Names, long Bytes, int Files, bool FirstIsFolder);
 
     /// <summary>The temporary copy of one drag. Its lock file tells other Arca windows that it is still needed.</summary>
     private sealed class DragCopy : IDisposable
@@ -76,7 +76,7 @@ public sealed partial class MainWindow
             PropagateMarkOfTheWeb = _settings.KeepInternetMark,
         },
             nodes.Select(n => (strip.Length > 0 ? n.FullPath[(strip.Length + 1)..] : n.FullPath).Split('/')[0]).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-            files.Sum(n => Math.Max(0, n.Size)), files.Count);
+            files.Sum(n => Math.Max(0, n.Size)), files.Count, nodes[0].IsFolder);
 
         if (DragOut.MouseButtonDown)
         {
@@ -105,7 +105,7 @@ public sealed partial class MainWindow
         var source = new DragOut.Source(at =>
         {
             spot = at;
-            if (at.Folder is { } folder)
+            if (at is { Folder: { } folder, CanWrite: true })
             {
                 direct = folder;
                 return true;
@@ -116,7 +116,7 @@ public sealed partial class MainWindow
 
         _draggingOut = true;
         bool accepted = false;
-        try { accepted = await DragOut.RunAsync(files, source); }
+        try { accepted = await DragOut.RunAsync(files, source, ShellInfo.IconBitmap(drag.Names[0], drag.FirstIsFolder)); }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             ShowMessage(InfoBarSeverity.Error, "Couldn't drag those files out", ex.Message);
@@ -160,7 +160,7 @@ public sealed partial class MainWindow
         {
             var result = await Task.Run(() =>
             {
-                if (DiskSpace.Problem(drag.Bytes, spot?.Folder, DragRoot) is { } problem) throw new IOException("There isn't enough space. " + problem);
+                if (DiskSpace.Problem(drag.Bytes, spot?.Folder ?? spot?.Shown, DragRoot) is { } problem) throw new IOException("There isn't enough space. " + problem);
                 copy.Create();
                 return ArchiveService.Extract(drag.Listing.ArchivePath, copy.Folder, drag.Options, job, token);
             }, token);
@@ -254,7 +254,7 @@ public sealed partial class MainWindow
                     foreach (var path in paths)
                         items.Add(Directory.Exists(path) ? await StorageFolder.GetFolderFromPathAsync(path) : await StorageFile.GetFileFromPathAsync(path));
                     request.SetData(items);
-                    ShowExtractResult(copy.Result!, new DropSpot(null, true, false, 0));
+                    ShowExtractResult(copy.Result!, new DropSpot(0) { IsExplorer = true });
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
