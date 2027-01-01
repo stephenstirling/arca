@@ -27,7 +27,7 @@ public sealed class IntegraInstallTests : IDisposable
     }
 
     private string List => Path.Combine(_local, "Integra", "installed.json");
-    private void Installed(string path) => File.WriteAllText(List, JsonSerializer.Serialize(new object[]
+    private void Installed(string path, string? file = null) => File.WriteAllText(file ?? List, JsonSerializer.Serialize(new object[]
     {
         new { Id = "porta", Path = Path.Combine(_local, "Porta.exe") },
         new { Id = "arca", Version = "x", Path = path },
@@ -103,15 +103,49 @@ public sealed class IntegraInstallTests : IDisposable
     [Fact]
     public async Task Integra_can_replace_the_list_while_Arca_reads_it()
     {
+        // Windows refuses to replace a file while anyone has it open, however it is shared. So Arca opens the list only
+        // briefly, and Integra, which writes a new list beside it and moves that into place, tries again when refused.
         Installed(_old);
         using var stop = new CancellationTokenSource();
-        var reader = Task.Run(() => { while (!stop.IsCancellationRequested) IntegraInstall.Read(_local); });
-        for (int i = 0; i < 200; i++)
+        var reading = new TaskCompletionSource();
+        var seen = new List<IntegraInstall.Listing>();
+        var reader = Task.Run(() =>
         {
-            File.WriteAllText(List + ".tmp", "[]");
-            File.Move(List + ".tmp", List, overwrite: true);   // as Integra saves it; a reader that locks it would make this throw
+            while (!stop.IsCancellationRequested)
+            {
+                seen.Add(IntegraInstall.Read(_local));
+                reading.TrySetResult();
+                Thread.Sleep(1);
+            }
+        });
+        await reading.Task;   // otherwise everything may be written before the first read
+        try
+        {
+            for (int i = 0; i < 200; i++) Replace(i % 2 == 0 ? _new : _old);
         }
-        stop.Cancel();
-        await reader;
+        finally
+        {
+            stop.Cancel();
+            await reader;
+        }
+
+        Assert.True(seen.Count > 10, $"Only {seen.Count} reads while the list was being replaced.");
+        // Always one whole list or the other. None at all would let an old copy register itself.
+        Assert.All(seen, listing => Assert.True(listing.Readable && (listing.Current == _old || listing.Current == _new), listing.ToString()));
+        Assert.Equal(_old, IntegraInstall.Read(_local).Current);
+    }
+
+    private void Replace(string path)
+    {
+        Installed(path, List + ".tmp");
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(List + ".tmp", List, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (attempt < 20 && ex is (IOException or UnauthorizedAccessException)) { Thread.Sleep(10); }
+        }
     }
 }

@@ -27,6 +27,10 @@ public static class FileAssociations
         ".tar", ".gz", ".tgz", ".bz2", ".tbz", ".tbz2", ".xz", ".txz", ".zst", ".tzst", ".iso", ".udf", ".cab",
     ];
 
+    /// <summary>What the Open window shows as archives: the same types, and every part of an archive in several parts.</summary>
+    public static readonly IReadOnlyList<string> OpenPatterns =
+        [.. Extensions.Select(e => "*" + e), "*.0??", "*.z0?", "*.z1?", "*.r0?", "*.r1?"];
+
     public static string OpenWithProgidsKey(string extension) => $@"Software\Classes\{extension}\OpenWithProgids";
 
     /// <summary>The values to write for the Arca.exe at <paramref name="exePath"/> (a full path).</summary>

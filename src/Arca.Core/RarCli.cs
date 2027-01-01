@@ -149,7 +149,7 @@ internal static class RarCli
             foreach (Match match in Percent.Matches(line))
             {
                 var percent = Math.Clamp(int.Parse(match.Groups["percent"].Value, System.Globalization.CultureInfo.InvariantCulture), 0, 100);
-                progress?.Report(new ExtractProgress("", result.FilesAdded, totalBytes * percent / 100));
+                progress?.Report(new ExtractProgress("", result.FilesAdded, totalBytes * percent / 100, totalBytes));
             }
         }
         process.WaitForExit();

@@ -35,6 +35,14 @@ public class FileAssociationsTests
     }
 
     [Fact]
+    public void The_Open_window_shows_every_kind_of_archive_and_numbered_parts()
+    {
+        foreach (var ext in FileAssociations.Extensions) Assert.Contains("*" + ext, FileAssociations.OpenPatterns);
+        Assert.Contains("*.0??", FileAssociations.OpenPatterns);   // movie.7z.001
+        Assert.DoesNotContain("*.*", FileAssociations.OpenPatterns);
+    }
+
+    [Fact]
     public void Registered_application_points_at_the_capabilities_key()
     {
         var plan = FileAssociations.Plan(Exe);

@@ -24,7 +24,7 @@ public static class IntegraInstall
             try
             {
                 if (!File.Exists(list)) return new(true, null);
-                // Shared for everything, so Integra can replace the file while this reads it.
+                // Open only briefly: Windows refuses to replace a file that is open, however it is shared, and Integra then has to try again.
                 using var file = new FileStream(list, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 using var json = JsonDocument.Parse(file);
                 return new(true, Find(json.RootElement, AppsFolder(localAppData)));

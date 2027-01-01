@@ -109,7 +109,8 @@ Use a writable ZIP, 7z, or plain TAR archive containing at least two folders.
 | Files or folders in Explorer | Arca window with a writable archive open | Arca asks whether to add them to the open archive or create a new archive |
 | Files or folders in Explorer | A folder row inside a writable archive | Items are added directly inside that folder, not the currently viewed folder |
 | Files or folders in Explorer | A file row, parent row, or non-editable archive | Drop is rejected |
-| Selected archive entries | Explorer folder or desktop | Entries are extracted to temporary drag staging and copied to the destination |
+| Selected archive entries | Explorer folder or desktop | Entries are extracted straight into the destination, with progress and "Extracted N files to ..." at the end |
+| Selected archive entries | Explorer's side panel, or a protected folder | Entries are extracted to temporary drag staging, which is removed when Windows has finished copying. After Cancel in Windows' own window Arca does not say "Extracted" |
 | Selected encrypted entries without a known password | Explorer folder or desktop | Drag is rejected with guidance to use Extract To first |
 | Any item while Arca is busy | Arca window or archive folder row | Drop is rejected; the running operation is not interrupted |
 
@@ -121,7 +122,7 @@ Open the first archive in Arca, then choose **Commands → Compare with another 
 
 - Compares normalized, case-insensitive entry paths.
 - Reports entries only in the first archive, only in the second, and changed entries.
-- File changes use size and CRC when both formats provide CRC values. If CRC is unavailable, size and modification time are a best-effort fallback and are labelled as such.
+- File changes use size and CRC when both formats provide CRC values. If CRC is unavailable, size and modification time are a best-effort fallback and are labeled as such.
 - Folder entries are compared by path and type; aggregate folder sizes and timestamps are not treated as file-content changes.
 - Duplicate paths are reported as ambiguous instead of silently choosing one.
 - Password-protected second archives prompt for a password.

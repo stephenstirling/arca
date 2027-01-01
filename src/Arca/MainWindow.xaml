@@ -240,10 +240,18 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Spacing="4" VerticalAlignment="Center">
-                    <TextBlock x:Name="BusyText" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="BusyText" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="BusyPercent" Grid.Column="1" FontWeight="SemiBold" />
+                    </Grid>
                     <ProgressBar x:Name="BusyProgressBar" IsIndeterminate="True" />
+                    <TextBlock x:Name="BusyDetail" FontSize="12" Visibility="Collapsed" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
-                <Button Grid.Column="1" Content="Cancel" Click="Cancel_Click" />
+                <Button x:Name="BusyCancel" Grid.Column="1" Content="Cancel" Click="Cancel_Click" />
             </Grid>
         </StackPanel>
 
