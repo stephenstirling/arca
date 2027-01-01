@@ -30,6 +30,9 @@ src\Arca\bin\Debug\net10.0-windows10.0.19041.0\win-x64\Arca.exe  [archive file]
   `Associations.cs` writes the "Open with" / Default apps registration for `--register` and on every start of a release (`--unregister` removes it),
   `EntryRow.cs` one list row, `ShellInfo.cs` Windows' own file-type names and icons, `SettingsStore.cs`
 - `src/Arca/MainWindow.Thumbnails.cs` - the Medium and Large views of the file list
+- `src/Arca/MainWindow.Progress.cs` - the progress panel, and the question when closing in mid-job. `WorkProgress.cs` (core) works out percentage and time left
+- `src/Arca/MainWindow.DragOut.cs` - dragging files out. `DragOut.cs` is Windows' own drag and drop (not WinUI's: that one asks for the files before the drop
+  and gives up after six minutes); `DropTargetFinder.cs` finds the folder under the pointer, so Arca can write straight to it, and says nothing when unsure
 - `src/Arca/PictureHelper.cs` - that helper: Arca.exe started by Arca with a private switch. `tests/Arca.FakePictureHelper/` stands in for it in the tests
 - `tests/Arca.Core.Tests/` - xUnit tests for the core (run on any OS; the 7za.exe ones only do anything on Windows)
 - `third-party/7-Zip/` - 7-Zip's `7za.exe` and its `License.txt`, copied beside Arca.exe into `7-Zip\`; the README

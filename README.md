@@ -14,6 +14,8 @@ that [Integra](https://github.com/stephenstirling/integra) installs and updates.
   file back to check it.
 - **Thumbnails of the pictures inside.** Details, Medium and Large views, like File Explorer. They load in the background,
   are never written to disk, and never ask for a password. (Not for pictures inside CAB and ACE files.)
+- **Drag files out.** Dropped in a File Explorer folder or on the desktop they are unpacked straight into it, with progress,
+  time left and Cancel, and a message when they are all there.
 - **Edit a file inside an archive.** Open it from the list, change it in its usual app and save: Arca notices and offers
   to put it back into the archive (ZIP, 7z and TAR). Closing the archive or Arca with changes not yet saved into it asks first.
 
