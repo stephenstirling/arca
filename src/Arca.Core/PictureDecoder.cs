@@ -11,8 +11,10 @@ public enum PictureStatus
     Ok,
     /// <summary>Damaged, or a type Windows can't open.</summary>
     Unreadable,
-    /// <summary>Showing it would take more memory or time than Arca allows.</summary>
+    /// <summary>Showing it would take more memory than Arca allows.</summary>
     TooDemanding,
+    /// <summary>It ran out of time. That may be the picture, or a PC that was busy: it can be tried again.</summary>
+    TooSlow,
     /// <summary>The helper couldn't be started, so nothing was opened.</summary>
     Unavailable,
 }
@@ -102,7 +104,9 @@ public sealed class PictureDecoder(string helperExe, PictureLimits? limits = nul
         async Task<bool> TryAsync(byte[] sample)
         {
             var answer = await DecodeAsync(() => sample, 16, 16, PictureUse.Side).ConfigureAwait(false);
+            // Neither says anything about the type, so neither is remembered.
             if (answer.Status == PictureStatus.Unavailable) throw new InvalidOperationException("The picture helper couldn't be started.");
+            if (answer.Status == PictureStatus.TooSlow) throw new TimeoutException("The picture helper took too long.");
             return answer.Status == PictureStatus.Ok;
         }
     }
@@ -252,7 +256,7 @@ public sealed class PictureDecoder(string helperExe, PictureLimits? limits = nul
         }
         catch (OperationCanceledException)
         {
-            return (job.Cancel.IsCancellationRequested ? null : new DecodedPicture(PictureStatus.TooDemanding), false);
+            return (job.Cancel.IsCancellationRequested ? null : new DecodedPicture(PictureStatus.TooSlow), false);
         }
         catch (IOException)
         {

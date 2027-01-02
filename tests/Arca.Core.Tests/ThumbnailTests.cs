@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO.Compression;
 using Arca.Core;
 using Xunit;
@@ -20,10 +21,11 @@ public sealed class ThumbnailTests : IDisposable
         Directory.Delete(_dir, recursive: true);
     }
 
-    private ThumbnailLoader Loader(long memory = 1_000_000)
+    private ThumbnailLoader Loader(long memory = 1_000_000, PictureDecoder? decoder = null)
     {
-        var loader = new ThumbnailLoader(() => _decoder) { MaxMemory = memory, KeepOpen = TimeSpan.FromMilliseconds(300) };
-        loader.Changed += path => { if (path is not null) _made.Enqueue(path); };
+        var loader = new ThumbnailLoader(() => decoder ?? _decoder) { MaxMemory = memory, KeepOpen = TimeSpan.FromMilliseconds(300), RetryAfter = TimeSpan.FromMilliseconds(100) };
+        // One that ran out of time on a slow machine isn't made yet: it comes again.
+        loader.Changed += path => { if (path is not null && loader.Get(path)?.State != ThumbnailState.Later) _made.Enqueue(path); };
         _loaders.Add(loader);
         return loader;
     }
@@ -40,10 +42,10 @@ public sealed class ThumbnailTests : IDisposable
         return path;
     }
 
-    private string Pack(CreateFormat format, int pictures, string? password = null, string content = "good ")
+    private string Pack(CreateFormat format, int pictures, string? password = null, Func<int, string>? content = null)
     {
         var folder = Directory.CreateDirectory(Path.Combine(_dir, "in")).FullName;
-        for (int i = 0; i < pictures; i++) File.WriteAllText(Path.Combine(folder, $"p{i:000}.jpg"), content + i);
+        for (int i = 0; i < pictures; i++) File.WriteAllText(Path.Combine(folder, $"p{i:000}.jpg"), content?.Invoke(i) ?? "good " + i);
         File.WriteAllText(Path.Combine(folder, "notes.txt"), "not a picture");
         var archive = Path.Combine(_dir, "packed" + ArchiveWriter.Extension(format));
         ArchiveWriter.Create(archive, Directory.GetFiles(folder), new CreateOptions { Format = format, Password = password });
@@ -62,7 +64,8 @@ public sealed class ThumbnailTests : IDisposable
 
     private static async Task Until(Func<bool> done)
     {
-        for (int i = 0; i < 1000; i++)
+        // Only so that a test can't hang: a slow machine must not fail one.
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed < TimeSpan.FromSeconds(60);)
         {
             if (done()) return;
             await Task.Delay(10);
@@ -130,6 +133,50 @@ public sealed class ThumbnailTests : IDisposable
             Enumerable.Range(0, 5).Select(i => loader.Get($"p{i:000}.jpg")!.State));
     }
 
+    private PictureDecoder Impatient(double seconds) => new(Path.Combine(AppContext.BaseDirectory, "Arca.FakePictureHelper.exe"),
+        new PictureLimits { MaxThumbnailTime = TimeSpan.FromSeconds(seconds) });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_picture_that_ran_out_of_time_is_not_called_too_big_and_is_tried_again(bool solid)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var decoder = Impatient(2);
+        var loader = Loader(decoder: decoder);
+        var states = new ConcurrentQueue<ThumbnailState>();
+        loader.Changed += path => { if (path == "p001.jpg") states.Enqueue(loader.Get(path)!.State); };
+        var slow = "s" + Path.Combine(_dir, "tried");
+        Show(loader, solid ? Pack(CreateFormat.SevenZip, 3, content: i => i == 1 ? slow : "good") : Zip(3, i => i == 1 ? slow : "good"));
+        loader.Look(0, 3, 1);
+        await Until(() => Enumerable.Range(0, 3).All(i => loader.Get($"p{i:000}.jpg")?.State == ThumbnailState.Ready));
+
+        Assert.Equal(ThumbnailState.Later, states.First());
+        Assert.Equal(ThumbnailState.Ready, states.Last());
+        Assert.DoesNotContain(ThumbnailState.TooBig, states);
+        await loader.PauseAsync();
+    }
+
+    [Fact]
+    public async Task A_picture_that_always_hangs_rests_until_its_folder_is_shown_again()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var decoder = Impatient(0.3);
+        var loader = Loader(decoder: decoder);
+        int tries = 0;
+        loader.Changed += path => { if (path is not null) Interlocked.Increment(ref tries); };
+        var rows = Show(loader, Zip(1, _ => "hangs"));
+        loader.Look(0, 1, 0);
+        await Until(() => Volatile.Read(ref tries) == 1 + ThumbnailLoader.Retries && !loader.IsWorking);
+        Assert.Equal(ThumbnailState.Later, loader.Get("p000.jpg")!.State);
+
+        loader.Show([null]);
+        loader.Show(rows);
+        loader.Look(0, 1, 0);
+        await Until(() => Volatile.Read(ref tries) > 1 + ThumbnailLoader.Retries);
+        await loader.PauseAsync();
+    }
+
     [Theory]
     [InlineData(CreateFormat.SevenZip)]
     [InlineData(CreateFormat.TarGz)]
@@ -150,7 +197,7 @@ public sealed class ThumbnailTests : IDisposable
     {
         if (!OperatingSystem.IsWindows()) return;
         var loader = Loader();
-        Show(loader, Pack(CreateFormat.SevenZip, 5, content: "hangs "));
+        Show(loader, Pack(CreateFormat.SevenZip, 5, content: i => "hangs " + i));
         loader.Look(0, 3, 1);
         await Until(() => loader.Progress is not null);
         loader.StopPass();

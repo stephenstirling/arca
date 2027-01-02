@@ -10,6 +10,8 @@ public enum ThumbnailState
     TooBig,
     /// <summary>Windows can't open this type, or the picture couldn't be read for a reason that isn't its own.</summary>
     NoPreview,
+    /// <summary>Not made in time, perhaps because the PC was busy. A normal icon for now; it is tried again.</summary>
+    Later,
 }
 
 /// <param name="Pixels">Rows of blue, green, red, alpha (premultiplied) when <see cref="ThumbnailState.Ready"/>.</param>
@@ -25,6 +27,7 @@ public sealed class ThumbnailLoader(Func<PictureDecoder> decoder)
     private readonly object _gate = new();
     private readonly SemaphoreSlim _news = new(0, 1);
     private readonly Dictionary<string, Thumbnail> _made = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (int Tries, long Due)> _later = new(StringComparer.OrdinalIgnoreCase);
     private ArchiveListing? _listing;
     private string? _password;
     private IReadOnlyList<ArchiveNode?> _rows = [];
@@ -46,6 +49,13 @@ public sealed class ThumbnailLoader(Func<PictureDecoder> decoder)
 
     /// <summary>Lets go of the archive's file after this long without work, so it can be moved or deleted meanwhile.</summary>
     internal TimeSpan KeepOpen { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// How long a picture that ran out of time rests before the next try; each later rest is three times as long. After the
+    /// last one it waits until its folder is shown again, so a picture made to hang can't keep the PC busy for ever.
+    /// </summary>
+    internal TimeSpan RetryAfter { get; init; } = TimeSpan.FromSeconds(10);
+    internal const int Retries = 3;
 
     /// <summary>A picture's path, or null when something else about the loading changed.</summary>
     public event Action<string?>? Changed;
@@ -83,6 +93,7 @@ public sealed class ThumbnailLoader(Func<PictureDecoder> decoder)
         {
             _cancel?.Cancel();
             _made.Clear();
+            _later.Clear();
             _used = 0;
             (_listing, _password, _rows, _places) = (listing, null, [], new(StringComparer.OrdinalIgnoreCase));
             (_first, _last, _passAllowed, _passStopped, _askFirst, _progress, _way) = (0, -1, false, false, false, null, null);
@@ -103,6 +114,8 @@ public sealed class ThumbnailLoader(Func<PictureDecoder> decoder)
             (_first, _last) = (0, -1);
             if (same) return;
             _cancel?.Cancel();
+            foreach (var path in _later.Keys) _made.Remove(path);   // shown anew: tried anew
+            _later.Clear();
             (_passAllowed, _passStopped, _askFirst, _progress, _way) = (false, false, false, null, null);
         }
     }
@@ -192,11 +205,13 @@ public sealed class ThumbnailLoader(Func<PictureDecoder> decoder)
         }
     }
 
+    private bool IsMissing(string path) => !_made.ContainsKey(path) || (_later.TryGetValue(path, out var later) && later.Due <= Environment.TickCount64);
+
     /// <summary>The first picture in view, or just below, that has no thumbnail yet.</summary>
     private ArchiveNode? Next(string? except = null)
     {
         for (int i = _first; i <= Math.Min(_last + _ahead, _rows.Count - 1); i++)
-            if (_rows[i] is { } node && IsWanted(node) && !_made.ContainsKey(node.FullPath) && node.FullPath != except) return node;
+            if (_rows[i] is { } node && IsWanted(node) && IsMissing(node.FullPath) && node.FullPath != except) return node;
         return null;
     }
 
@@ -305,7 +320,7 @@ public sealed class ThumbnailLoader(Func<PictureDecoder> decoder)
         lock (_gate)
         {
             places = _places;
-            left = places.Keys.Where(p => !_made.ContainsKey(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            left = places.Keys.Where(IsMissing).ToHashSet(StringComparer.OrdinalIgnoreCase);
             _progress = (0, left.Count);
             rows = _rows;
         }
@@ -377,8 +392,12 @@ public sealed class ThumbnailLoader(Func<PictureDecoder> decoder)
     private async Task<Thumbnail?> CheapAnswerAsync(ArchiveNode node, CancellationToken cancel)
     {
         if (node.Size > ThumbnailPlan.LongestFile) return new Thumbnail(ThumbnailState.TooBig);
-        if (ThumbnailPlan.NeedsWindowsExtension(node.Name) && !await decoder().CanOpenAsync(node.Name).WaitAsync(cancel).ConfigureAwait(false))
-            return new Thumbnail(ThumbnailState.NoPreview);
+        try
+        {
+            if (ThumbnailPlan.NeedsWindowsExtension(node.Name) && !await decoder().CanOpenAsync(node.Name).WaitAsync(cancel).ConfigureAwait(false))
+                return new Thumbnail(ThumbnailState.NoPreview);
+        }
+        catch (TimeoutException) { return new Thumbnail(ThumbnailState.Later); }
         return null;
     }
 
@@ -389,6 +408,7 @@ public sealed class ThumbnailLoader(Func<PictureDecoder> decoder)
         {
             PictureStatus.Ok => new Thumbnail(ThumbnailState.Ready, picture.Width, picture.Height, picture.Pixels),
             PictureStatus.TooDemanding => new Thumbnail(ThumbnailState.TooBig),
+            PictureStatus.TooSlow => new Thumbnail(ThumbnailState.Later),
             PictureStatus.Unreadable => new Thumbnail(ThumbnailState.Damaged),
             _ => new Thumbnail(ThumbnailState.NoPreview),
         };
@@ -417,6 +437,8 @@ public sealed class ThumbnailLoader(Func<PictureDecoder> decoder)
             cancel.ThrowIfCancellationRequested();
             if (_made.Remove(path, out var old)) _used -= old.Pixels?.Length ?? 0;
             _made[path] = thumbnail;
+            if (thumbnail.State == ThumbnailState.Later) TryLater(path);
+            else _later.Remove(path);
             _used += thumbnail.Pixels?.Length ?? 0;
             if (_used > MaxMemory)
             {
@@ -430,6 +452,20 @@ public sealed class ThumbnailLoader(Func<PictureDecoder> decoder)
             }
         }
         Changed?.Invoke(path);
+    }
+
+    private void TryLater(string path)
+    {
+        int tries = _later.TryGetValue(path, out var before) ? before.Tries + 1 : 1;
+        // A long pass was the user's choice, so it is never started again without them.
+        if (tries > Retries || _way == ThumbnailWay.AskFirst)
+        {
+            _later[path] = (tries, long.MaxValue);
+            return;
+        }
+        var rest = RetryAfter * Math.Pow(3, tries - 1);
+        _later[path] = (tries, Environment.TickCount64 + (long)rest.TotalMilliseconds);
+        _ = Task.Delay(rest + TimeSpan.FromMilliseconds(50)).ContinueWith(_ => Wake(), TaskScheduler.Default);
     }
 
     private void GiveUp(CancellationToken cancel)
