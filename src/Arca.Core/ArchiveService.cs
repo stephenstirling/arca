@@ -654,7 +654,7 @@ public static class ArchiveService
             using var streamReader = ReaderFactory.OpenReader(stream, readerOptions);
             while (streamReader.MoveToNextEntry())
             {
-                if (!handle(streamReader.Entry, () => streamReader.OpenEntryStream())) break;
+                if (!handle(streamReader.Entry, () => new ReadOnStream(streamReader.OpenEntryStream()))) break;
             }
             return false;
         }
@@ -738,16 +738,13 @@ public static class ArchiveService
         {
             // Solid archives must be read front to back; jumping to single entries would re-unpack everything before them.
             using var reader = archive.ExtractAllEntries();
-            int done = 0;
-            try
+            while (reader.MoveToNextEntry())
             {
-                while (reader.MoveToNextEntry())
-                {
-                    done++;
-                    if (!handle(reader.Entry, () => reader.OpenEntryStream())) break;
-                }
+                bool opened = false;
+                Stream Open() { opened = true; return new ReadOnStream(reader.OpenEntryStream()); }
+                if (!handle(reader.Entry, Open)) break;
+                if (!opened && !reader.Entry.IsDirectory) ReadPast(Open);   // left to itself, the reader would stop at damage here too
             }
-            catch (ReaderCancelledException) when (done > 0) { ReportRest(archive, done, handle); }
         }
         else
         {
@@ -778,18 +775,13 @@ public static class ArchiveService
             }
 
             reader = guard.Run(archive.ExtractAllEntries);
-            int done = 0;
-            try
+            while (guard.Run(reader.MoveToNextEntry))
             {
-                while (guard.Run(reader.MoveToNextEntry))
-                {
-                    done++;
-                    bool opened = false;
-                    if (!handle(reader.Entry, () => { opened = true; return guard.Wrap(reader.OpenEntryStream, reader.Entry.Size); })) break;
-                    if (!opened && !reader.Entry.IsDirectory) ReadPast(() => guard.Wrap(reader.OpenEntryStream, reader.Entry.Size));
-                }
+                bool opened = false;
+                Stream Open() { opened = true; return guard.Wrap(() => new ReadOnStream(reader.OpenEntryStream()), reader.Entry.Size); }
+                if (!handle(reader.Entry, Open)) break;
+                if (!opened && !reader.Entry.IsDirectory) ReadPast(Open);
             }
-            catch (ReaderCancelledException) when (done > 0) { ReportRest(archive, done, handle); }
             return true;
         }
         finally
@@ -804,13 +796,35 @@ public static class ArchiveService
     }
 
     /// <summary>
-    /// After a damaged file in a solid archive SharpCompress reads no further, because every later file builds on it.
-    /// Each of those is still passed on, so that it is reported rather than silently left out.
+    /// A file in an archive that is read front to back. Closing one that failed makes SharpCompress refuse every file after
+    /// it, also those the damage doesn't touch. So a failed one is left alone; the reader cleans up at the end. Files after
+    /// it are only kept when they pass the same checks as any other.
     /// </summary>
-    private static void ReportRest(IArchive archive, int done, Func<IEntry, Func<Stream>, bool> handle)
+    private sealed class ReadOnStream(Stream inner) : Stream
     {
-        foreach (var entry in archive.Entries.Skip(done))
-            if (!handle(entry, () => throw new InvalidDataException("it can't be unpacked, because a file before it in this solid archive is damaged or needs another password"))) break;
+        private bool _failed;
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            try { return inner.Read(buffer, offset, count); }
+            catch { _failed = true; throw; }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !_failed) inner.Dispose();
+            base.Dispose(disposing);
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     /// <summary>
