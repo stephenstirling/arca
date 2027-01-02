@@ -534,7 +534,7 @@ public static class ArchiveService
     /// <summary>The CRC-32 the archive stores for a file, or 0 when it has none (or SharpCompress can't say).</summary>
     private static long StoredCrc(IEntry entry)
     {
-        try { return entry.Crc; }
+        try { return entry.Crc ?? 0; }
         catch (Exception ex) when (ex is ArgumentNullException or InvalidOperationException) { return 0; }   // an encrypted RAR5 in parts
     }
 

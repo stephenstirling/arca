@@ -98,7 +98,7 @@ public static class Zstandard
         public CompressionType CompressionType => compression;
         public DateTime? ArchivedTime => null;
         public long CompressedSize => 0;
-        public long Crc => 0;   // these formats check their own checksum while decompressing
+        public uint? Crc => null;   // these formats check their own checksum while decompressing
         public DateTime? CreatedTime => null;
         public string Key => key;
         public string? LinkTarget => null;
