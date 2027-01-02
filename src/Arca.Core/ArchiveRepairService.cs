@@ -44,7 +44,7 @@ public static class ArchiveRepairService
             throw new IOException("Recovery stopped for safety: " + test.AbortReason);
 
         var rejected = new HashSet<string>(
-            test.Failed.Concat(test.Skipped).Select(x => x.Path),
+            test.Failed.Concat(test.Skipped).Select(x => x.Path).Concat(test.Unverified),
             StringComparer.OrdinalIgnoreCase);
         var candidates = listing.Entries
             .Where(e => !e.IsDirectory && e.UnsafeReason is null && !rejected.Contains(e.Path))
@@ -90,6 +90,7 @@ public static class ArchiveRepairService
                 BytesRecovered = created.BytesAdded,
             };
             result.Skipped.AddRange(test.Failed);
+            result.Skipped.AddRange(test.Unverified.Select(path => new SkippedEntry(path, CouldNotVerify.Reason(1))));
             result.Skipped.AddRange(test.Skipped);
             result.Skipped.AddRange(extraction.Skipped);
             result.Skipped.AddRange(created.Skipped);

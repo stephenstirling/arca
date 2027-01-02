@@ -106,6 +106,7 @@ public static class ArchiveService
         var buffer = new byte[81920];
         var meter = new Meter(limits, archiveLength);
         var ticker = new ProgressTicker(progress);
+        var rar5 = ReadRar5Checksums(set, format, options.Password, limits, cancellationToken);
         int seen = 0;
 
         // Returns false to stop the whole run.
@@ -185,6 +186,7 @@ public static class ArchiveService
                 // In Overwrite mode this keeps the old file intact if reading, writing, or cancellation fails.
                 temporaryPath = Path.Combine(directory, $".arca-{Guid.NewGuid():N}.tmp");
                 string? abort = null;
+                var check = rar5?.Start(normalized, entry.IsEncrypted);
                 uint crc = Crc32.Seed;
                 long length = 0;
                 using (var input = open())
@@ -199,6 +201,7 @@ public static class ArchiveService
                         output.Write(buffer, 0, n);
                         length += n;
                         crc = Crc32.Update(crc, buffer.AsSpan(0, n));
+                        check?.Update(buffer.AsSpan(0, n));
                         ticker.Report(name, result.FilesExtracted, meter.Total);
                     }
                 }
@@ -209,7 +212,7 @@ public static class ArchiveService
                     result.AbortReason = abort;
                     return false;
                 }
-                if (ChecksumProblem(entry, format, Crc32.Finish(crc), length) is { } damage) throw new InvalidDataException(damage);
+                if (ChecksumProblem(entry, format, Crc32.Finish(crc), length, check, out bool unverified) is { } damage) throw new InvalidDataException(damage);
 
                 if (entry.LastModifiedTime is DateTime modified)
                 {
@@ -225,6 +228,7 @@ public static class ArchiveService
 
                 result.FilesExtracted++;
                 if (renamed) result.Renamed++;
+                if (unverified) result.Unverified.Add(name);
                 extracted = true;
             }
             catch (OperationCanceledException)
@@ -260,6 +264,7 @@ public static class ArchiveService
             // Say that some files did come out, and where they are, instead of only that it failed.
             result.AbortReason = "Stopped: " + ex.Message;
         }
+        if (only is null && rar5?.MissingFiles is { } missing) result.Skipped.Add(new SkippedEntry(Path.GetFileName(archivePath), missing));
         return result;
     }
 
@@ -286,6 +291,7 @@ public static class ArchiveService
         var meter = new Meter(limits, set.TotalLength);
         var ticker = new ProgressTicker(progress);
         var result = new TestResult();
+        var rar5 = ReadRar5Checksums(set, format, password, limits, cancellationToken);
         var buffer = new byte[81920];
         int seen = 0;
 
@@ -313,6 +319,7 @@ public static class ArchiveService
 
             try
             {
+                var check = rar5?.Start(ArchivePaths.Normalize(name), entry.IsEncrypted);
                 uint crc = Crc32.Seed;
                 long length = 0;
                 using (var input = open())
@@ -330,14 +337,17 @@ public static class ArchiveService
                         }
                         length += n;
                         crc = Crc32.Update(crc, buffer.AsSpan(0, n));
-                        ticker.Report(name, result.FilesOk + result.Failed.Count, meter.Total);
+                        check?.Update(buffer.AsSpan(0, n));
+                        ticker.Report(name, result.FilesRead, meter.Total);
                     }
                 }
                 result.BytesRead = meter.Total;
                 crc = Crc32.Finish(crc);
 
-                if (ChecksumProblem(entry, format, crc, length) is { } damage)
+                if (ChecksumProblem(entry, format, crc, length, check, out bool unverified) is { } damage)
                     result.Failed.Add(new SkippedEntry(name, damage));
+                else if (unverified)
+                    result.Unverified.Add(name);
                 else
                     result.FilesOk++;
             }
@@ -352,11 +362,12 @@ public static class ArchiveService
                 result.Failed.Add(new SkippedEntry(name, Reason(ex, entry, format)));
             }
 
-            progress?.Report(new ExtractProgress(name, result.FilesOk + result.Failed.Count, result.BytesRead));
+            progress?.Report(new ExtractProgress(name, result.FilesRead, result.BytesRead));
             return true;
         }
 
         WalkAskingForPassword(set, format, password, Handle, limits, passwordIsSuspect: false, cancellationToken: cancellationToken);
+        if (rar5?.MissingFiles is { } missing) result.Failed.Add(new SkippedEntry(Path.GetFileName(archivePath), missing));
         return result;
     }
 
@@ -393,6 +404,7 @@ public static class ArchiveService
         string? abortReason = null;
         int handedOver = 0;
         var meter = new Meter(limits, set.TotalLength);
+        var rar5 = ReadRar5Checksums(set, format, password, limits, cancellationToken);
         var buffer = new byte[81920];
         int seen = 0;
 
@@ -415,6 +427,7 @@ public static class ArchiveService
 
             try
             {
+                var check = rar5?.Start(normalized, entry.IsEncrypted);
                 uint crc = Crc32.Seed;
                 var content = new MemoryStream();
                 using (var input = open())
@@ -431,9 +444,10 @@ public static class ArchiveService
                         if (content.Length + n > maxFile) return got(normalized, name, null, TooLong);
                         content.Write(buffer, 0, n);
                         crc = Crc32.Update(crc, buffer.AsSpan(0, n));
+                        check?.Update(buffer.AsSpan(0, n));
                     }
                 }
-                if (ChecksumProblem(entry, format, Crc32.Finish(crc), content.Length) is { } damage) throw new InvalidDataException(damage);
+                if (ChecksumProblem(entry, format, Crc32.Finish(crc), content.Length, check, out _) is { } damage) throw new InvalidDataException(damage);
                 handedOver++;
                 return got(normalized, name, content.ToArray(), null);
             }
@@ -479,6 +493,7 @@ public static class ArchiveService
             archive = stream is null ? ArchiveFactory.OpenArchive(set.OpenPath, options) : ArchiveFactory.OpenArchive(stream, options);
             if (archive.Type == ArchiveType.Rar) guard = new StallGuard(limits.MaxStall, cancellationToken);
             var opened = (archive, stream, guard);
+            var rar5 = ReadRar5Checksums(set, format, password, limits, cancellationToken);
             var entries = new Dictionary<string, IEntry>(StringComparer.OrdinalIgnoreCase);
             foreach (var entry in archive.Entries.Take(limits.MaxEntries))
             {
@@ -493,9 +508,10 @@ public static class ArchiveService
                 if (!entries.TryGetValue(path, out var entry)) throw new FileNotFoundException("The archive has no such file.");
                 Stream OpenEntry() => ((IArchiveEntry)entry).OpenEntryStream();
                 using var input = guard is null ? OpenEntry() : guard.Wrap(OpenEntry, entry.Size);
-                return ReadWhole(input, maxFile, token) is { } content
-                    ? ChecksumProblem(entry, format, Crc32.Finish(Crc32.Update(Crc32.Seed, content)), content.Length) is { } damage ? throw new InvalidDataException(damage) : content
-                    : null;
+                if (ReadWhole(input, maxFile, token) is not { } content) return null;
+                var check = rar5?.Start(ArchivePaths.Normalize(path), entry.IsEncrypted);
+                check?.Update(content);
+                return ChecksumProblem(entry, format, Crc32.Compute(content), content.Length, check, out _) is { } damage ? throw new InvalidDataException(damage) : content;
             }
 
             void Close()
@@ -538,15 +554,31 @@ public static class ArchiveService
         catch (Exception ex) when (ex is ArgumentNullException or InvalidOperationException) { return 0; }   // an encrypted RAR5 in parts
     }
 
-    /// <summary>Compares what was read with the stored CRC-32. Null when it matches, or when there is nothing to compare.</summary>
-    private static string? ChecksumProblem(IEntry entry, ArchiveFormat format, uint crc, long length)
+    private static Rar5Checksums? ReadRar5Checksums(VolumeSet set, ArchiveFormat format, string? password, SafetyLimits limits, CancellationToken cancellationToken)
     {
+        if (format != ArchiveFormat.Rar5) return null;
+        var parts = set.Kind is VolumeKind.Split or VolumeKind.Single
+            ? [() => OpenWhole(set)]
+            : set.Parts.Select(p => (Func<Stream>)(() => new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.Read)));
+        return Rar5Checksums.Read(parts, password, limits.MaxEntries, cancellationToken);
+    }
+
+    /// <summary>Compares what was read with the stored checksum. Null when it matches, or when there is nothing to compare.</summary>
+    /// <param name="unverified">Set for a password-protected RAR5 file with nothing to compare: the user must be told.</param>
+    private static string? ChecksumProblem(IEntry entry, ArchiveFormat format, uint crc, long length, Rar5Checksums.FileCheck? rar5, out bool unverified)
+    {
+        unverified = false;
         if (format is ArchiveFormat.Rar4 or ArchiveFormat.Rar5 && length < entry.Size && entry.Size != long.MaxValue)   // MaxValue: the archive doesn't say
             return "only part of it could be read: the file is damaged";
 
-        // SharpCompress checks every RAR5 file itself. The number it shows Arca isn't always the file's CRC-32: a RAR5
-        // can use BLAKE2 or a keyed checksum instead, and a file split over parts shows only its first part's.
-        if (format == ArchiveFormat.Rar5) return null;
+        // SharpCompress checks a RAR5 file itself, except when a password protects it: Rar5Checksums does that.
+        if (format == ArchiveFormat.Rar5)
+        {
+            var verdict = rar5?.Finish(crc);
+            unverified = verdict == Rar5Checksums.Verdict.CannotTell;
+            return verdict != Rar5Checksums.Verdict.Bad ? null
+                : entry.IsEncrypted ? "the password is wrong, or the file is damaged" : "it is password-protected in a way Arca can't extract yet";
+        }
         if (format == ArchiveFormat.Rar4 && entry.VolumeIndexFirst != entry.VolumeIndexLast) return null;
 
         var stored = (uint)StoredCrc(entry);

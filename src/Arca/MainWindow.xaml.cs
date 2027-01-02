@@ -876,10 +876,11 @@ public sealed partial class MainWindow : Window
     {
         var folder = by is null ? result.Destination : by.Folder;
         var open = folder is null ? null : OpenFolderButton(folder);
+        var unverified = result.Unverified.Count == 0 ? "" : $"\n{CouldNotVerify.Extracted(result.Unverified.Count)}. {CouldNotVerify.Why(result.Unverified)}";
         if (!result.Completed)
         {
             ShowMessage(InfoBarSeverity.Error, "Extraction stopped before the end",
-                result.AbortReason + $"\n{result.FilesExtracted:N0} {Plural(result.FilesExtracted, "file")} finished before that" + (folder is null ? "." : $", in {folder}."), open);
+                result.AbortReason + $"\n{result.FilesExtracted:N0} {Plural(result.FilesExtracted, "file")} finished before that" + (folder is null ? "." : $", in {folder}.") + unverified, open);
             OperationNotifications.Show("Extraction stopped before the end", result.AbortReason!);
             return;
         }
@@ -895,8 +896,14 @@ public sealed partial class MainWindow : Window
             var examples = string.Join("\n", result.Skipped.Take(5).Select(s => $"• {s.Path}: {s.Reason}"));
             var more = result.Skipped.Count > 5 ? $"\n…and {result.Skipped.Count - 5:N0} more." : "";
             ShowMessage(InfoBarSeverity.Warning, $"{title}, but {result.Skipped.Count:N0} {Plural(result.Skipped.Count, "item")} left out",
-                message + "\n" + examples + more, open);
+                message + "\n" + examples + more + unverified, open);
             OperationNotifications.Show("Extraction completed with skipped entries", title);
+        }
+        else if (unverified.Length > 0)
+        {
+            var warning = CouldNotVerify.Extracted(result.Unverified.Count);
+            ShowMessage(InfoBarSeverity.Warning, warning, $"{title}. {message}\n{CouldNotVerify.Why(result.Unverified)}", open);
+            OperationNotifications.Show(warning, title);
         }
         else
         {
@@ -994,10 +1001,14 @@ public sealed partial class MainWindow : Window
         {
             var r = await Task.Run(() => ArchiveService.Test(listing.ArchivePath, _password, progress, token), token);
             var skipped = r.Skipped.Count > 0 ? $"\n{r.Skipped.Count:N0} {Plural(r.Skipped.Count, "file")} not checked, e.g. {r.Skipped[0].Path}: {r.Skipped[0].Reason}" : "";
-            OperationNotifications.Show(r.Failed.Count == 0 && r.AbortReason is null ? "Archive test complete" : "Archive test found problems",
+            if (r.Unverified.Count > 0) skipped = $"\n{CouldNotVerify.Reason(r.Unverified.Count)}. {CouldNotVerify.Why(r.Unverified)}" + skipped;
+            OperationNotifications.Show(!r.AllGood && r.Failed.Count == 0 && r.AbortReason is null ? CouldNotVerify.Reason(r.Unverified.Count)
+                    : r.AllGood ? "Archive test complete" : "Archive test found problems",
                 $"{r.FilesOk:N0} files checked, {r.Failed.Count:N0} didn't pass, {r.Skipped.Count:N0} skipped.");
             if (r.AbortReason is not null)
                 ShowMessage(InfoBarSeverity.Error, "Test stopped for safety", r.AbortReason);
+            else if (r.Failed.Count == 0 && r.Unverified.Count > 0)
+                ShowMessage(InfoBarSeverity.Warning, CouldNotVerify.Reason(r.Unverified.Count), $"{r.FilesOk:N0} {Plural(r.FilesOk, "file")} checked and fine." + skipped);
             else if (r.Failed.Count == 0)
                 ShowMessage(InfoBarSeverity.Success, "No errors found", $"{r.FilesOk:N0} {Plural(r.FilesOk, "file")} checked, {ArchiveService.FormatBytes(r.BytesRead)} read." + skipped);
             else
@@ -1178,6 +1189,7 @@ public sealed partial class MainWindow : Window
                 var edited = await Task.Run(() => StartEditing(listing, node, path));
                 Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
                 if (edited is not null) WatchForEdits(edited);
+                if (r.Unverified.Count > 0) ShowMessage(InfoBarSeverity.Warning, CouldNotVerify.Extracted(1), CouldNotVerify.Why(r.Unverified));
             }
             else
             {

@@ -210,7 +210,13 @@ public sealed class BatchExtractWindow : Window
             var summary = $"{result.FilesExtracted:N0} {(result.FilesExtracted == 1 ? "file" : "files")} to {result.Destination}";
             if (result.Skipped.Count > 0)
             {
-                job.Status.Text = $"{summary}. {result.Skipped.Count:N0} skipped, e.g. {result.Skipped[0].Path}: {result.Skipped[0].Reason}";
+                job.Status.Text = $"{summary}. {result.Skipped.Count:N0} skipped, e.g. {result.Skipped[0].Path}: {result.Skipped[0].Reason}"
+                    + (result.Unverified.Count > 0 ? $". {CouldNotVerify.Extracted(result.Unverified.Count)}" : "");
+                return false;
+            }
+            if (result.Unverified.Count > 0)
+            {
+                job.Status.Text = $"{CouldNotVerify.Extracted(result.Unverified.Count)}. {summary}, e.g. {result.Unverified[0]}";
                 return false;
             }
             job.Status.Text = summary;
