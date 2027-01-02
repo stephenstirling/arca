@@ -25,7 +25,7 @@ public class PictureDecoderTests
     [InlineData('c', PictureStatus.Unreadable)]
     [InlineData('l', PictureStatus.Unreadable)]
     [InlineData('n', PictureStatus.Unreadable)]
-    [InlineData('h', PictureStatus.TooDemanding)]
+    [InlineData('h', PictureStatus.TooSlow)]
     [InlineData('m', PictureStatus.TooDemanding)]
     public async Task ABadPictureIsRefusedAndTheOthersCarryOn(char bad, PictureStatus expected)
     {

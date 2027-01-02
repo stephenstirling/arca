@@ -19,6 +19,12 @@ while (true)
         case 'd': Answer(PictureStatus.Unreadable, 0, 0, 0); break;            // damaged
         case 'c': Environment.Exit(3); break;                                  // crashes
         case 'h': Thread.Sleep(Timeout.Infinite); break;                       // hangs
+        case 's':                                                              // "s" and a path: hangs the first time, then is good
+            var mark = System.Text.Encoding.UTF8.GetString(file, 1, file.Length - 1);
+            if (File.Exists(mark)) { Answer(PictureStatus.Ok, 2, 1, 8); break; }
+            File.WriteAllText(mark, "");
+            Thread.Sleep(Timeout.Infinite);
+            break;
         case 'l': Answer(PictureStatus.Ok, 1_000_000, 1_000_000, 8); break;    // lies about the size
         case 'n': Answer(PictureStatus.Ok, 2, 1, int.MaxValue); break;         // promises more than it sends
         case 'm':                                                              // takes all the memory it can get
