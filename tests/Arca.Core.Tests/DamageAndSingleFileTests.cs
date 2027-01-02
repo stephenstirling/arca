@@ -157,6 +157,37 @@ public sealed class DamageAndSingleFileTests : IDisposable
         Assert.NotNull(Record.Exception(() => ArchiveService.Test(archive)));
     }
 
+    /// <summary>A solid 7z with a folder and four files, two to a block, made by the bundled 7-Zip.</summary>
+    private byte[] TwoBlocks()
+    {
+        var source = Directory.CreateDirectory(Path.Combine(_work, "source")).FullName;
+        Directory.CreateDirectory(Path.Combine(source, "in"));
+        for (int i = 1; i <= 4; i++) File.WriteAllText(Path.Combine(source, "in", $"{i}.txt"), $"file {i} " + new string((char)('a' + i), 500));
+        var archive = Path.Combine(_work, "made.7z");
+        SevenZipCli.Execute(SevenZipCli.DefaultPath, source, ["a", archive, "in", "-ms=2f", "-m0=lzma2"], null, default);
+        return File.ReadAllBytes(archive);
+    }
+
+    [Fact]
+    public void After_a_damaged_block_in_a_solid_7z_the_rest_is_extracted_and_nothing_goes_unreported()
+    {
+        if (!OperatingSystem.IsWindows()) return;   // needs the bundled 7za.exe
+        var bytes = TwoBlocks();
+        bytes[32] = 0x03;   // the first byte of the first block; no LZMA2 data can start like this
+        var archive = Save("bad.7z", bytes);
+        Assert.True(ArchiveService.List(archive).IsSolid);
+
+        var result = Extract(archive);
+        Assert.Null(result.AbortReason);
+        Assert.Equal(["in/1.txt", "in/2.txt"], result.Skipped.Select(s => s.Path.Replace('\\', '/')));
+        Assert.Equal(["3.txt", "4.txt"], Directory.GetFiles(Path.Combine(_work, "out", "in")).Select(Path.GetFileName).Order());
+        Assert.Equal(2, ArchiveService.Test(archive).FilesOk);
+
+        var one = ArchiveService.Extract(archive, Path.Combine(_work, "one"), new ExtractOptions { Only = ["in/4.txt"] });
+        Assert.Equal(1, one.FilesExtracted);
+        Assert.Empty(one.Skipped);
+    }
+
     [Fact]
     public void A_single_file_bomb_still_stops_at_the_limits()
     {

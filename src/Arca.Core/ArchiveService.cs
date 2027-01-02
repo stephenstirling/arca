@@ -534,7 +534,7 @@ public static class ArchiveService
     /// <summary>The CRC-32 the archive stores for a file, or 0 when it has none (or SharpCompress can't say).</summary>
     private static long StoredCrc(IEntry entry)
     {
-        try { return entry.Crc; }
+        try { return entry.Crc ?? 0; }
         catch (Exception ex) when (ex is ArgumentNullException or InvalidOperationException) { return 0; }   // an encrypted RAR5 in parts
     }
 
@@ -654,7 +654,7 @@ public static class ArchiveService
             using var streamReader = ReaderFactory.OpenReader(stream, readerOptions);
             while (streamReader.MoveToNextEntry())
             {
-                if (!handle(streamReader.Entry, () => streamReader.OpenEntryStream())) break;
+                if (!handle(streamReader.Entry, () => new ReadOnStream(streamReader.OpenEntryStream()))) break;
             }
             return false;
         }
@@ -740,7 +740,10 @@ public static class ArchiveService
             using var reader = archive.ExtractAllEntries();
             while (reader.MoveToNextEntry())
             {
-                if (!handle(reader.Entry, () => reader.OpenEntryStream())) break;
+                bool opened = false;
+                Stream Open() { opened = true; return new ReadOnStream(reader.OpenEntryStream()); }
+                if (!handle(reader.Entry, Open)) break;
+                if (!opened && !reader.Entry.IsDirectory) ReadPast(Open);   // left to itself, the reader would stop at damage here too
             }
         }
         else
@@ -775,8 +778,9 @@ public static class ArchiveService
             while (guard.Run(reader.MoveToNextEntry))
             {
                 bool opened = false;
-                if (!handle(reader.Entry, () => { opened = true; return guard.Wrap(reader.OpenEntryStream, reader.Entry.Size); })) break;
-                if (!opened && !reader.Entry.IsDirectory) ReadPast(() => guard.Wrap(reader.OpenEntryStream, reader.Entry.Size));
+                Stream Open() { opened = true; return guard.Wrap(() => new ReadOnStream(reader.OpenEntryStream()), reader.Entry.Size); }
+                if (!handle(reader.Entry, Open)) break;
+                if (!opened && !reader.Entry.IsDirectory) ReadPast(Open);
             }
             return true;
         }
@@ -789,6 +793,38 @@ public static class ArchiveService
                 archive.Dispose();
             }
         }
+    }
+
+    /// <summary>
+    /// A file in an archive that is read front to back. Closing one that failed makes SharpCompress refuse every file after
+    /// it, also those the damage doesn't touch. So a failed one is left alone; the reader cleans up at the end. Files after
+    /// it are only kept when they pass the same checks as any other.
+    /// </summary>
+    private sealed class ReadOnStream(Stream inner) : Stream
+    {
+        private bool _failed;
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            try { return inner.Read(buffer, offset, count); }
+            catch { _failed = true; throw; }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !_failed) inner.Dispose();
+            base.Dispose(disposing);
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     /// <summary>
