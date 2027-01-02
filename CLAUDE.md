@@ -25,7 +25,8 @@ src\Arca\bin\Debug\net10.0-windows10.0.19041.0\win-x64\Arca.exe  [archive file]
   archives), `FileAssociations.cs` (what Arca registers for "Open with"), `Crc32.cs`, `MarkOfTheWeb.cs`, `Models.cs`,
   `PictureDecoder.cs` (has pictures decoded in a separate, limited helper process; never decode an archive's picture in Arca itself),
   `ThumbnailPlan.cs` and `ThumbnailLoader.cs` (which thumbnails to make and when; in memory only, and paused before anything else uses the archive), `JumpReader.cs`,
-  `CopyCheck.cs` (did the files that File Explorer copied really arrive)
+  `CopyCheck.cs` (did the files that File Explorer copied really arrive),
+  `Rar5Checksums.cs` and `Blake2sp.cs` (check password-protected RAR5 files, which SharpCompress doesn't; from published documentation only, never from UnRAR source)
 - `src/Arca/` - the WinUI 3 app. `Program.cs` entry point, `Cli.cs` (the switches Integra uses),
   `MainWindow.xaml(.cs)` the WinRAR-style window (menu, toolbar, path bar, file list, status bar, light/dark),
   `Associations.cs` writes the "Open with" / Default apps registration for `--register` and on every start of a release (`--unregister` removes it),
