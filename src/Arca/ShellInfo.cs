@@ -66,6 +66,23 @@ internal static class ShellInfo
         return result;
     }
 
+    /// <summary>The same icon as a plain Windows bitmap, which the caller hands over to Windows; zero when there is none.</summary>
+    public static (IntPtr Bitmap, int Width, int Height) IconBitmap(string name, bool folder)
+    {
+        var (path, attributes) = Probe(name, folder);
+        var info = new SHFILEINFO();
+        if (SHGetFileInfo(path, attributes, ref info, (uint)Marshal.SizeOf<SHFILEINFO>(), SHGFI_ICON | SHGFI_USEFILEATTRIBUTES) == IntPtr.Zero || info.hIcon == IntPtr.Zero)
+            return default;
+        try
+        {
+            using var icon = System.Drawing.Icon.FromHandle(info.hIcon);
+            using var bitmap = icon.ToBitmap();
+            return (bitmap.GetHbitmap(System.Drawing.Color.FromArgb(0)), bitmap.Width, bitmap.Height);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return default; }
+        finally { DestroyIcon(info.hIcon); }
+    }
+
     public static ImageSource? Icon(string name, bool folder)
     {
         var key = Key(name, folder);

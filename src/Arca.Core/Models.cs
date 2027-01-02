@@ -90,13 +90,20 @@ public sealed class ArchiveListing
 
 public sealed record SkippedEntry(string Path, string Reason);
 
-public sealed record ExtractProgress(string CurrentEntry, int FilesExtracted, long BytesWritten);
+/// <param name="FilesExtracted">Files finished so far; <paramref name="BytesWritten"/> also counts the part of the current one that is done.</param>
+/// <param name="TotalBytes">How much there is in all, when the job itself knows (packing does); otherwise 0.</param>
+/// <param name="TotalFiles">How many files there are in all, when the job itself knows; otherwise 0.</param>
+public sealed record ExtractProgress(string CurrentEntry, int FilesExtracted, long BytesWritten, long TotalBytes = 0, int TotalFiles = 0);
 
 public sealed class ExtractResult
 {
     /// <summary>The folder the files went into (the chosen folder, or the new smart folder inside it).</summary>
     public string Destination { get; init; } = "";
     public int FilesExtracted { get; set; }
+
+    /// <summary>How many of them got a new name ("photo (1).jpg") because that name was taken.</summary>
+    public int Renamed { get; set; }
+
     public long BytesWritten { get; set; }
     public List<SkippedEntry> Skipped { get; } = new();
 

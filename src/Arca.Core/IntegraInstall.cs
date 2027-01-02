@@ -16,25 +16,46 @@ public static class IntegraInstall
     public static string AppsFolder(string localAppData) =>
         Path.Combine(localAppData, "Integra", "Apps", "arca") + Path.DirectorySeparatorChar;
 
+    private const int Looks = 10;
+    private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>
+    /// Reads Integra's list. While Integra replaces it, Windows can say for a moment that there is no such file, so one
+    /// "not there" is never believed: Arca looks again, and only a list missing every time, without a trace, counts as none.
+    /// </summary>
     public static Listing Read(string localAppData)
     {
-        var list = Path.Combine(localAppData, "Integra", "installed.json");
-        for (int attempt = 0; ; attempt++)
+        var folder = Path.Combine(localAppData, "Integra");
+        if (!Directory.Exists(folder)) return new(true, null);   // no Integra: nothing to wait for
+        bool onlyMissing = true;
+        for (int look = 1; ; look++)
         {
             try
             {
-                if (!File.Exists(list)) return new(true, null);
-                // Shared for everything, so Integra can replace the file while this reads it.
-                using var file = new FileStream(list, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                // Open only briefly: Windows refuses to replace a file that is open, however it is shared, and Integra then has to try again.
+                using var file = new FileStream(Path.Combine(folder, "installed.json"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 using var json = JsonDocument.Parse(file);
                 return new(true, Find(json.RootElement, AppsFolder(localAppData)));
             }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                if (!Directory.Exists(AppsFolder(localAppData))) return new(true, null);   // Integra never installed an Arca
+                onlyMissing &= !HasTrace(folder);
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException or NotSupportedException)
             {
-                if (attempt == 2) return new(false, null);
-                Thread.Sleep(50);
+                onlyMissing = false;
             }
+            if (look == Looks) return new(onlyMissing, null);
+            Thread.Sleep(Pause);
         }
+    }
+
+    /// <summary>True when Integra's new list or its backup copy is there (or that can't be seen), so a missing list is only missing for now.</summary>
+    private static bool HasTrace(string folder)
+    {
+        try { return Directory.EnumerateFiles(folder, "installed*.json*").Any(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
     }
 
     private static string? Find(JsonElement records, string appsFolder)

@@ -138,18 +138,19 @@ internal static class IsoArchiveService
         Directory.CreateDirectory(root);
 
         var result = new ExtractResult { Destination = root };
-        var only = options.Only?.Select(ArchivePaths.Normalize).ToList();
+        var only = EntrySelection.From(options.Only);
         var strip = ArchivePaths.Normalize(options.StripPrefix);
         var mark = options.PropagateMarkOfTheWeb ? MarkOfTheWeb.Read(archivePath) : null;
         var buffer = new byte[81920];
         long total = 0;
         int extracted = 0;
+        var ticker = new ProgressTicker(progress);
 
         foreach (var entry in entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var normalized = ArchivePaths.Normalize(entry.Path);
-            if (only is not null && !only.Any(p => ArchivePaths.IsUnder(normalized, p))) continue;
+            if (only?.Contains(normalized) == false) continue;
 
             var target = entry.Path;
             if (strip.Length > 0 && ArchivePaths.IsUnder(normalized, strip))
@@ -172,6 +173,7 @@ internal static class IsoArchiveService
                 continue;
             }
 
+            var renamed = false;
             if (File.Exists(fullPath))
             {
                 if (options.Overwrite == OverwriteMode.Skip)
@@ -179,7 +181,11 @@ internal static class IsoArchiveService
                     result.Skipped.Add(new SkippedEntry(entry.Path, "a file with that name already exists"));
                     continue;
                 }
-                if (options.Overwrite == OverwriteMode.Rename) fullPath = ArchiveService.UniquePath(fullPath);
+                if (options.Overwrite == OverwriteMode.Rename)
+                {
+                    fullPath = ArchiveService.UniquePath(fullPath);
+                    renamed = true;
+                }
             }
 
             string? temporaryPath = null;
@@ -207,6 +213,7 @@ internal static class IsoArchiveService
                         }
                         output.Write(buffer, 0, n);
                         total = next;
+                        ticker.Report(entry.Path, extracted, total);
                     }
                 }
 
@@ -221,6 +228,7 @@ internal static class IsoArchiveService
                 File.Move(temporaryPath, fullPath, overwrite: options.Overwrite == OverwriteMode.Overwrite);
                 temporaryPath = null;
                 result.FilesExtracted++;
+                if (renamed) result.Renamed++;
                 extracted++;
                 progress?.Report(new ExtractProgress(entry.Path, extracted, total));
             }
@@ -255,6 +263,7 @@ internal static class IsoArchiveService
         using var fs = Open(archivePath, stream);
         var entries = Enumerate(fs, limits.MaxEntries, out var tooMany);
         var result = new TestResult();
+        var ticker = new ProgressTicker(progress);
         var buffer = new byte[81920];
         long total = 0;
 
@@ -278,6 +287,7 @@ internal static class IsoArchiveService
                         return result;
                     }
                     total = next;
+                    ticker.Report(entry.Path, result.FilesOk + result.Failed.Count, total);
                 }
                 result.FilesOk++;
             }

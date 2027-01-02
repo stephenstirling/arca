@@ -123,19 +123,19 @@ public sealed class BatchExtractWindow : Window
         foreach (var job in _jobs)
         {
             _heading.Text = $"Extracting {done + failed + 1} of {_jobs.Count}";
-            if (_cts.IsCancellationRequested) { job.Status.Text = "Cancelled"; continue; }
+            if (_cts.IsCancellationRequested) { job.Status.Text = "Canceled"; continue; }
             if (job.Problem is not null) { failed++; continue; }
             if (await ExtractAsync(job)) done++; else failed++;
         }
 
-        _heading.Text = _cts.IsCancellationRequested ? "Cancelled"
+        _heading.Text = _cts.IsCancellationRequested ? "Canceled"
             : failed == 0 ? (done == 1 ? "Extracted" : $"All {done} extracted")
             : $"{done} extracted, {failed} with problems";
         _cancel.Visibility = Visibility.Collapsed;
         _close.Visibility = Visibility.Visible;
         _taskbar.Clear();
         if (_cts.IsCancellationRequested)
-            OperationNotifications.Show("Batch extraction cancelled", $"{done} completed, {failed} with problems.");
+            OperationNotifications.Show("Batch extraction canceled", $"{done} completed, {failed} with problems.");
         else if (failed > 0)
             OperationNotifications.Show("Batch extraction finished with problems", $"{done} extracted, {failed} skipped or failed.");
         else
@@ -145,7 +145,7 @@ public sealed class BatchExtractWindow : Window
     private void Cancel()
     {
         if (_cts.IsCancellationRequested) return;
-        _heading.Text = "Cancelling…";
+        _heading.Text = "Canceling…";
         _taskbar.SetPaused();
         _cts.Cancel();
     }
@@ -218,7 +218,7 @@ public sealed class BatchExtractWindow : Window
         }
         catch (OperationCanceledException)
         {
-            job.Status.Text = "Cancelled. Files already written were left where they are.";
+            job.Status.Text = "Canceled. Files already written were left where they are.";
             return false;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

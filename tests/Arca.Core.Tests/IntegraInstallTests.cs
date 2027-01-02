@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text.Json;
 using Arca.Core;
 using Xunit;
@@ -27,7 +29,7 @@ public sealed class IntegraInstallTests : IDisposable
     }
 
     private string List => Path.Combine(_local, "Integra", "installed.json");
-    private void Installed(string path) => File.WriteAllText(List, JsonSerializer.Serialize(new object[]
+    private void Installed(string path, string? file = null) => File.WriteAllText(file ?? List, JsonSerializer.Serialize(new object[]
     {
         new { Id = "porta", Path = Path.Combine(_local, "Porta.exe") },
         new { Id = "arca", Version = "x", Path = path },
@@ -100,18 +102,87 @@ public sealed class IntegraInstallTests : IDisposable
         Assert.Null(HandOver(_old));
     }
 
+    [Theory]
+    [InlineData("installed.json.tmp")]
+    [InlineData("installed.backup.json")]
+    public void A_list_that_is_only_missing_for_now_never_lets_an_old_copy_take_over(string trace)
+    {
+        Installed(_new, Path.Combine(_local, "Integra", trace));
+        Assert.False(Owns(_old));
+        Assert.Null(HandOver(_old));
+    }
+
+    [Fact]
+    public void Without_Integra_or_an_Arca_from_it_there_is_nothing_to_wait_for()
+    {
+        // Seen by the answer, not by the clock: had Arca waited, the new list beside it would have made this "can't be read".
+        var none = new IntegraInstall.Listing(true, null);
+        Assert.Equal(none, IntegraInstall.Read(Path.Combine(_local, "nobody")));
+        Directory.Delete(Path.Combine(_local, "Integra", "Apps"), recursive: true);
+        File.WriteAllText(List + ".tmp", "");
+        Assert.Equal(none, IntegraInstall.Read(_local));
+    }
+
     [Fact]
     public async Task Integra_can_replace_the_list_while_Arca_reads_it()
     {
+        // Windows refuses to replace a file while anyone has it open, however it is shared. So Arca opens the list only
+        // briefly, and Integra, which writes a new list beside it and moves that into place, tries again when refused.
+        // It goes on until there were enough of both, however fast or slow the machine is. The time limit is only there so
+        // that it can't hang.
+        const int replacements = 200, reads = 50;
         Installed(_old);
+        var clock = Stopwatch.StartNew();
         using var stop = new CancellationTokenSource();
-        var reader = Task.Run(() => { while (!stop.IsCancellationRequested) IntegraInstall.Read(_local); });
-        for (int i = 0; i < 200; i++)
+        var seen = new ConcurrentQueue<IntegraInstall.Listing>();
+        var reader = Task.Run(() =>
         {
-            File.WriteAllText(List + ".tmp", "[]");
-            File.Move(List + ".tmp", List, overwrite: true);   // as Integra saves it; a reader that locks it would make this throw
-        }
+            while (!stop.IsCancellationRequested)
+            {
+                seen.Enqueue(IntegraInstall.Read(_local));
+                Thread.Sleep(1);
+            }
+        });
+
+        int replaced = 0;
+        var last = _old;
+        var writing = Record.Exception(() =>
+        {
+            while ((replaced < replacements || seen.Count < reads) && clock.Elapsed < TimeLimit)
+            {
+                var next = last == _old ? _new : _old;
+                Replace(next, clock);
+                last = next;
+                replaced++;
+            }
+        });
+        int during = seen.Count;
         stop.Cancel();
-        await reader;
+        var readingFailed = await Record.ExceptionAsync(() => reader);
+
+        // Every one of these is checked and reported, whichever others fail.
+        Assert.Multiple(
+            // Always one whole list or the other. None at all would let an old copy register itself.
+            () => Assert.All(seen, listing => Assert.True(listing.Readable && (listing.Current == _old || listing.Current == _new), listing.ToString())),
+            () => Assert.Null(readingFailed),
+            () => Assert.Null(writing),
+            () => Assert.True(replaced >= replacements && during >= reads, $"Only {replaced} replacements and {during} reads in {clock.Elapsed.TotalSeconds:0} seconds."),
+            () => Assert.Equal(last, IntegraInstall.Read(_local).Current));
+    }
+
+    private static readonly TimeSpan TimeLimit = TimeSpan.FromSeconds(60);
+
+    private void Replace(string path, Stopwatch clock)
+    {
+        Installed(path, List + ".tmp");
+        while (true)
+        {
+            try
+            {
+                File.Move(List + ".tmp", List, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (clock.Elapsed < TimeLimit && ex is (IOException or UnauthorizedAccessException)) { Thread.Sleep(10); }
+        }
     }
 }

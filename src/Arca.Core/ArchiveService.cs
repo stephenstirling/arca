@@ -94,7 +94,7 @@ public static class ArchiveService
 
         var archiveLength = set.TotalLength;
         var mark = options.PropagateMarkOfTheWeb ? MarkOfTheWeb.Read(archivePath) : null;
-        var only = options.Only?.Select(ArchivePaths.Normalize).ToList();
+        var only = EntrySelection.From(options.Only);
         var strip = ArchivePaths.Normalize(options.StripPrefix);
 
         var root = Path.GetFullPath(destinationFolder);
@@ -105,6 +105,7 @@ public static class ArchiveService
         var result = new ExtractResult { Destination = root };
         var buffer = new byte[81920];
         var meter = new Meter(limits, archiveLength);
+        var ticker = new ProgressTicker(progress);
         int seen = 0;
 
         // Returns false to stop the whole run.
@@ -120,7 +121,7 @@ public static class ArchiveService
 
             var name = EntryName(entry, set);
             var normalized = ArchivePaths.Normalize(name);
-            if (only is not null && !only.Any(p => ArchivePaths.IsUnder(normalized, p))) return true;
+            if (only?.Contains(normalized) == false) return true;
 
             // Writing a selection from inside a folder: drop that folder's path from the front.
             var target = name;
@@ -158,6 +159,7 @@ public static class ArchiveService
                 return true;
             }
 
+            var renamed = false;
             if (File.Exists(fullPath))
             {
                 if (options.Overwrite == OverwriteMode.Skip)
@@ -165,7 +167,11 @@ public static class ArchiveService
                     result.Skipped.Add(new SkippedEntry(name, "a file with that name already exists"));
                     return true;
                 }
-                if (options.Overwrite == OverwriteMode.Rename) fullPath = UniquePath(fullPath);
+                if (options.Overwrite == OverwriteMode.Rename)
+                {
+                    fullPath = UniquePath(fullPath);
+                    renamed = true;
+                }
             }
 
             string? temporaryPath = null;
@@ -193,6 +199,7 @@ public static class ArchiveService
                         output.Write(buffer, 0, n);
                         length += n;
                         crc = Crc32.Update(crc, buffer.AsSpan(0, n));
+                        ticker.Report(name, result.FilesExtracted, meter.Total);
                     }
                 }
                 result.BytesWritten = meter.Total;
@@ -217,6 +224,7 @@ public static class ArchiveService
                 temporaryPath = null;
 
                 result.FilesExtracted++;
+                if (renamed) result.Renamed++;
                 extracted = true;
             }
             catch (OperationCanceledException)
@@ -276,6 +284,7 @@ public static class ArchiveService
             return CabArchiveService.Test(archivePath, progress, cancellationToken, limits);
 
         var meter = new Meter(limits, set.TotalLength);
+        var ticker = new ProgressTicker(progress);
         var result = new TestResult();
         var buffer = new byte[81920];
         int seen = 0;
@@ -321,6 +330,7 @@ public static class ArchiveService
                         }
                         length += n;
                         crc = Crc32.Update(crc, buffer.AsSpan(0, n));
+                        ticker.Report(name, result.FilesOk + result.Failed.Count, meter.Total);
                     }
                 }
                 result.BytesRead = meter.Total;
@@ -615,7 +625,8 @@ public static class ArchiveService
 
         if (format is ArchiveFormat.Gzip or ArchiveFormat.Bzip2 or ArchiveFormat.Xz or ArchiveFormat.Zstd)
         {
-            Stream Open() => CompressedFile.Decompress(format, OpenWhole(set));
+            // Watched, so that Cancel also works while the library skips over a big file to reach a wanted one.
+            Stream Open() => new WatchedStream(CompressedFile.Decompress(format, OpenWhole(set)), cancellationToken);
             if (format != ArchiveFormat.Zstd && !CompressedFile.HoldsTar(Open, set.BaseName))
             {
                 IEntry file;
@@ -653,7 +664,7 @@ public static class ArchiveService
         // locking the file against 7-Zip and Explorer.
         if (set.Kind is VolumeKind.Split or VolumeKind.Single)
         {
-            using var stream = OpenWhole(set);
+            using var stream = new WatchedStream(OpenWhole(set), cancellationToken);
             return Walk(ArchiveFactory.OpenArchive(stream, readerOptions), handle, limits, readsData, cancellationToken);
         }
 
@@ -844,7 +855,9 @@ public static class ArchiveService
         var set = Volumes.Find(archivePath);
         var format = Detect(set);
         if (format == ArchiveFormat.Unknown)
-            throw new NotSupportedException("Arca doesn't recognise this file as an archive.");
+            throw new NotSupportedException(ThumbnailPlan.MayBePicture(archivePath)
+                ? "This is a picture, not an archive. Double-click it in File Explorer to see it, or use Add in Arca to pack it into an archive."
+                : "Arca doesn't recognize this file as an archive.");
         if (!ArchiveFormats.CanRead(format))
             throw new NotSupportedException($"{ArchiveFormats.DisplayName(format)} archives aren't supported yet.");
         return (set, format);

@@ -214,12 +214,21 @@ public static class ArchiveWriter
                 return result;
             }
 
+            // The library copies a whole file in one go: watching its reads shows progress inside a big file, and lets Cancel stop it there.
+            long totalBytes = plan.Sum(p => SevenZipCli.SafeLength(p.File));
+            var ticker = new ProgressTicker(progress, totalBytes, plan.Count);
+            Stream Watch(FileStream file, string entryName)
+            {
+                long read = 0;
+                return new WatchedStream(file, cancellationToken, n => ticker.Report(entryName, result.FilesAdded, result.BytesAdded + (read += n)));
+            }
+
             if (options.Format == CreateFormat.Zst)
             {
                 var (file, entryName) = plan[0];
                 var info = new FileInfo(file);
                 using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                using (var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var input = Watch(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), entryName))
                 using (var compressed = Zstandard.Compress(output, options.Level, input.Length))
                 {
                     var buffer = new byte[81920];
@@ -232,7 +241,7 @@ public static class ArchiveWriter
                 }
                 result.FilesAdded = 1;
                 result.BytesAdded = info.Length;
-                progress?.Report(new ExtractProgress(entryName, 1, info.Length));
+                progress?.Report(new ExtractProgress(entryName, 1, info.Length, totalBytes, plan.Count));
                 // (A file that changed size while being read makes Zstandard refuse to finish: the error stops the run.)
                 File.Move(temp, target, overwrite: options.Overwrite);
                 return result;
@@ -245,12 +254,12 @@ public static class ArchiveWriter
                 foreach (var (file, entryName) in plan)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    FileStream input;
+                    Stream input;
                     FileInfo info;
                     try
                     {
                         info = new FileInfo(file);
-                        input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                        input = Watch(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), entryName);
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
@@ -265,16 +274,18 @@ public static class ArchiveWriter
                         writer.Write(entryName, input, info.LastWriteTime);
                     result.FilesAdded++;
                     result.BytesAdded += info.Length;
-                    progress?.Report(new ExtractProgress(entryName, result.FilesAdded, result.BytesAdded));
+                    progress?.Report(new ExtractProgress(entryName, result.FilesAdded, result.BytesAdded, totalBytes, plan.Count));
                 }
             }
 
             File.Move(temp, target, overwrite: options.Overwrite);
             return result;
         }
-        catch
+        catch (Exception ex)
         {
             TryDelete(temp);
+            // Closing a half-written .zst fails in its own way, which would hide that this was only Cancel.
+            if (ex is not OperationCanceledException) cancellationToken.ThrowIfCancellationRequested();
             throw;
         }
     }

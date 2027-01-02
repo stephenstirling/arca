@@ -131,14 +131,15 @@ internal static class SevenZipCli
 
         var errors = process.StandardError.ReadToEndAsync(CancellationToken.None);
         var buffer = new char[512];
-        int n;
+        int n, best = 0;   // 7za may count once more from 0 while it finishes the archive
         while ((n = process.StandardOutput.Read(buffer, 0, buffer.Length)) > 0)
         {
             foreach (Match m in Percent.Matches(new string(buffer, 0, n)))
             {
                 var pct = Math.Clamp(int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), 0, 100);
+                best = pct = Math.Max(best, pct);
                 var name = m.Groups["name"].Success ? m.Groups["name"].Value.Trim() : "";
-                progress?.Report(new ExtractProgress(name, 0, totalBytes * pct / 100));
+                progress?.Report(new ExtractProgress(name, 0, totalBytes * pct / 100, totalBytes));
             }
         }
         process.WaitForExit();
@@ -197,7 +198,7 @@ internal static class SevenZipCli
         return groups;
     }
 
-    private static long SafeLength(string file)
+    internal static long SafeLength(string file)
     {
         try { return new FileInfo(file).Length; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }

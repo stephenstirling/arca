@@ -274,7 +274,7 @@ public sealed class ArchiveServiceTests : IDisposable
         File.WriteAllText(path, "just text");
 
         var ex = Assert.Throws<NotSupportedException>(() => ArchiveService.List(path));
-        Assert.Contains("recognise", ex.Message);
+        Assert.Contains("recognize", ex.Message);
     }
 
     [Fact]
