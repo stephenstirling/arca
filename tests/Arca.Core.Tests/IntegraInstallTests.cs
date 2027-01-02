@@ -102,6 +102,27 @@ public sealed class IntegraInstallTests : IDisposable
         Assert.Null(HandOver(_old));
     }
 
+    [Theory]
+    [InlineData("installed.json.tmp")]
+    [InlineData("installed.backup.json")]
+    public void A_list_that_is_only_missing_for_now_never_lets_an_old_copy_take_over(string trace)
+    {
+        Installed(_new, Path.Combine(_local, "Integra", trace));
+        Assert.False(Owns(_old));
+        Assert.Null(HandOver(_old));
+    }
+
+    [Fact]
+    public void Without_Integra_or_an_Arca_from_it_there_is_nothing_to_wait_for()
+    {
+        // Seen by the answer, not by the clock: had Arca waited, the new list beside it would have made this "can't be read".
+        var none = new IntegraInstall.Listing(true, null);
+        Assert.Equal(none, IntegraInstall.Read(Path.Combine(_local, "nobody")));
+        Directory.Delete(Path.Combine(_local, "Integra", "Apps"), recursive: true);
+        File.WriteAllText(List + ".tmp", "");
+        Assert.Equal(none, IntegraInstall.Read(_local));
+    }
+
     [Fact]
     public async Task Integra_can_replace_the_list_while_Arca_reads_it()
     {
