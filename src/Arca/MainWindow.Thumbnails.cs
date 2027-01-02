@@ -184,7 +184,7 @@ public sealed partial class MainWindow
             case ThumbnailState.Damaged: row.ShowThumb(null, note: "Damaged picture", badge: "\uE783"); break;
             case ThumbnailState.Locked: row.ShowThumb(null, note: "Locked", badge: "\uE72E"); break;
             case ThumbnailState.TooBig: row.ShowThumb(null, note: "Too big to preview", badge: "\uE738"); break;
-            case ThumbnailState.NoPreview: row.ShowThumb(null); break;
+            case ThumbnailState.NoPreview or ThumbnailState.Later: row.ShowThumb(null); break;
             default: if (row.Thumb is null) row.ShowThumb(null, loading: _thumbs.WillLoad); break;
         }
     }
@@ -280,6 +280,6 @@ public sealed partial class MainWindow
     private static async Task<bool> CanOpenAsync(string name)
     {
         try { return await ImageGalleryWindow.Decoder.CanOpenAsync(name); }
-        catch (InvalidOperationException) { return false; }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException) { return false; }
     }
 }

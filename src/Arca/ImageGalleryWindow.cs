@@ -240,7 +240,8 @@ public sealed class ImageGalleryWindow : Window
 
     private static string Explain(PictureStatus status) => status switch
     {
-        PictureStatus.TooDemanding => "Arca didn't open this picture, because it would take too much memory or time. You can still see the others.",
+        PictureStatus.TooDemanding => "Arca didn't open this picture, because it would take too much memory. You can still see the others.",
+        PictureStatus.TooSlow => "This picture took too long to open. Your PC may be busy: go to another picture and come back to try again.",
         PictureStatus.Unavailable => "Arca couldn't start the part of itself that opens pictures. Close this window and try again.",
         _ => "This picture can't be shown. It is damaged, or a type Windows can't open. You can still see the others.",
     };
